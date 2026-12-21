@@ -22,3 +22,5 @@ data/processed/
 
 # Jupyter
 .ipynb_checkpoints/
+# Raw source downloads — refetched on each run
+data/raw/portwatch/
