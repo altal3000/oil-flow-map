@@ -59,31 +59,32 @@ def write_to_neo4j(df):
     """Write price series to Neo4j as Price nodes."""
     driver = GraphDatabase.driver(URI, auth=(USER, PASSWORD))
 
-    with driver.session() as session:
-        # Clear existing price nodes
-        session.run("MATCH (p:Price) DETACH DELETE p")
+    rows = [
+        {"date": p, "price": float(v)}
+        for p, v in zip(df["period"], df["value"])
+    ]
+    updated_at = datetime.now(UTC).isoformat()
 
-        # Create uniqueness constraint if not exists
+    def replace_prices(tx):
+        # Delete + rewrite in one transaction: readers never see an empty set
+        tx.run("MATCH (p:Price) DETACH DELETE p")
+        tx.run("""
+            UNWIND $rows AS row
+            MERGE (p:Price {date: row.date})
+            SET p.price      = row.price,
+                p.series     = 'BRENT',
+                p.updated_at = $updated_at
+        """, rows=rows, updated_at=updated_at)
+
+    with driver.session() as session:
         session.run("""
             CREATE CONSTRAINT price_date IF NOT EXISTS
             FOR (p:Price) REQUIRE p.date IS UNIQUE
         """)
-
-        # Write all price records
-        brent_df = df
-        for _, row in brent_df.iterrows():
-            session.run("""
-                MERGE (p:Price {date: $date})
-                SET p.price      = $price,
-                    p.series     = 'BRENT',
-                    p.updated_at = $updated_at
-            """,
-            date=row["period"],
-            price=float(row["value"]),
-            updated_at=datetime.now(UTC).isoformat())
+        session.execute_write(replace_prices)
 
     driver.close()
-    print(f"  {len(brent_df)} Price nodes written to Neo4j")
+    print(f"  {len(rows)} Price nodes written to Neo4j")
 
 
 def main():

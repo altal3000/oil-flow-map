@@ -81,32 +81,38 @@ def train_and_forecast(df):
 
 def write_to_neo4j(driver, forecast):
     """Write forecast to Neo4j as PriceForecast nodes."""
-    with driver.session() as session:
-        # Clear existing forecast
-        session.run("MATCH (pf:PriceForecast) DETACH DELETE pf")
+    rows = [
+        {
+            "date":           r.date.strftime("%Y-%m-%d"),
+            "price_forecast": float(r.price_forecast),
+            "price_lower":    float(r.price_lower),
+            "price_upper":    float(r.price_upper),
+        }
+        for r in forecast.itertuples(index=False)
+    ]
+    created_at = datetime.now(UTC).isoformat()
 
-        # Create constraint if not exists
+    def replace_forecast(tx):
+        # Delete + rewrite in one transaction: readers never see an empty set
+        tx.run("MATCH (pf:PriceForecast) DETACH DELETE pf")
+        tx.run("""
+            UNWIND $rows AS row
+            MERGE (pf:PriceForecast {date: row.date})
+            SET pf.price_forecast = row.price_forecast,
+                pf.price_lower    = row.price_lower,
+                pf.price_upper    = row.price_upper,
+                pf.series         = 'BRENT',
+                pf.created_at     = $created_at
+        """, rows=rows, created_at=created_at)
+
+    with driver.session() as session:
         session.run("""
             CREATE CONSTRAINT priceForecast_date IF NOT EXISTS
             FOR (pf:PriceForecast) REQUIRE pf.date IS UNIQUE
         """)
+        session.execute_write(replace_forecast)
 
-        for _, row in forecast.iterrows():
-            session.run("""
-                MERGE (pf:PriceForecast {date: $date})
-                SET pf.price_forecast = $price_forecast,
-                    pf.price_lower    = $price_lower,
-                    pf.price_upper    = $price_upper,
-                    pf.series         = 'BRENT',
-                    pf.created_at     = $created_at
-            """,
-            date=row["date"].strftime("%Y-%m-%d"),
-            price_forecast=float(row["price_forecast"]),
-            price_lower=float(row["price_lower"]),
-            price_upper=float(row["price_upper"]),
-            created_at=datetime.now(UTC).isoformat())
-
-    print(f"  {len(forecast)} forecast nodes written to Neo4j")
+    print(f"  {len(rows)} forecast nodes written to Neo4j")
 
 
 def main():

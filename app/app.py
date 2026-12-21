@@ -359,7 +359,7 @@ with map_col:
                 (flows_year["to_name"]   == region_name)
             )
         flows_display = flows_year[
-            (flows_year["volume_mt"] >= st.session_state.get("min_flow", 25)) & direction_filter
+            (flows_year["volume_mt"] >= st.session_state.get("min_flow", 0)) & direction_filter
         ].copy()
     else:
         flows_display = pd.DataFrame()
