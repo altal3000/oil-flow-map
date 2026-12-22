@@ -138,7 +138,7 @@ Each phase: code → you review → run → commit, with your approval at each s
 ## 6. Decisions needed from you
 
 1. ~~History depth~~ → **decided: weekly (7-day totals) since 2019, Neo4j only** (~25k nodes; weekly is the standard for AIS flow data)
-2. ~~Production/consumption~~ → **decided: JODI + EIA gap-fill** (needs free EIA API key)
+2. ~~Production/consumption~~ → **decided: EIA only** (Dec 2026 check: JODI no longer covers Russia, Iraq, UAE, Iran, Brazil, Qatar, Oman — too large to gap-fill; IEA paid/OECD-only). JODI kept as a cross-check.
 3. ~~Pipelines~~ → **decided: GEM, manual download via form (~yearly)**, staleness alert if file > 12 months old. Note: latest GEM release is March 2025 (checked 2026-12-21) despite "updated annually"
 4. ~~Port scope~~ → **decided: ~295 ports** (top-50 tanker ports + nearest port of each coastal refinery; top-50 alone covered only 23% of coastal refining capacity), **weekly, stored as yearly bundles**
 5. ~~EI data~~ → **decided: replace with Comtrade (all years) + EIA for US imports**; EI used only as yearly benchmark
