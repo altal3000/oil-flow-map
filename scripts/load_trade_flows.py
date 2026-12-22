@@ -78,7 +78,9 @@ EIA_NAME_FIX  = {"united kingdom": "GBR", "united states": "USA", "russia": "RUS
                  "venezuela": "VEN", "congo (brazzaville)": "COG",
                  "congo (kinshasa)": "COD", "south korea": "KOR", "vietnam": "VNM",
                  "turkey": "TUR", "brunei": "BRN", "cote d'ivoire (ivory coast)": "CIV",
-                 "equatorial guinea": "GNQ", "bolivia": "BOL", "iran": "IRN"}
+                 "equatorial guinea": "GNQ", "bolivia": "BOL", "iran": "IRN",
+                 "congo-brazzaville": "COG", "congo-kinshasa": "COD",
+                 "the bahamas": "BHS", "cote d'ivoire": "CIV"}
 BATCH         = 10       # reporters per call (split further if a call hits ROW_CAP)
 
 
