@@ -124,6 +124,8 @@ def compute_exposure_score(static, sentiment):
     Sentiment can move the score by at most ±0.05 given 80/20 weighting.
     Falls back to static if no sentiment available.
     """
+    if static is None:          # no static score (e.g. partial coverage)
+        return None
     if sentiment is None:
         return static
     return round(W_STATIC * static + W_SENTIMENT * sentiment, 4)
@@ -141,7 +143,7 @@ def fetch_static_scores():
                         COALESCE(n.static_vulnerability_score, n.static_risk_score) as score
             """)
             for r in result:
-                scores[r["id"]] = r["score"] or 0.5
+                scores[r["id"]] = r["score"]   # None = no score (partial coverage)
     driver.close()
     return scores
 
@@ -160,7 +162,7 @@ def update_neo4j(driver, entity_id, sentiment_score, exposure_score,
                 n.score_updated_at   = $updated_at
         """, id=entity_id,
              sentiment_score=float(sentiment_score) if sentiment_score is not None else None,
-             exposure_score=float(exposure_score),
+             exposure_score=float(exposure_score) if exposure_score is not None else None,
              updated_at=now.isoformat())
         # Dated history: one Sentiment node per entity per day (re-runs overwrite)
         session.run(f"""
@@ -200,12 +202,14 @@ def main():
 
         articles       = fetch_headlines(query)
         sentiment      = compute_sentiment_score(analyzer, articles)
-        static         = static_scores.get(entity_id, 0.5)
+        static         = static_scores.get(entity_id)
         exposure_score = compute_exposure_score(static, sentiment)
 
         time.sleep(2)  # respect rate limit — 20 entities × 1 request = 20 req/run
 
-        if sentiment is not None:
+        if exposure_score is None:
+            print("no static score (partial coverage) → sentiment stored only")
+        elif sentiment is not None:
             delta = round(exposure_score - static, 4)
             sign  = "+" if delta >= 0 else ""
             print(f"sentiment={sentiment:.4f} → {exposure_score:.4f} "

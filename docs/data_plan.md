@@ -147,6 +147,8 @@ Each phase: code → you review → run → commit, with your approval at each s
 
 - Bosphorus: event component off — the box is Istanbul city news; traffic + market only.
 - Possible later improvement: Red Sea box (11–20°N, 38–44°E, excl. Sana'a) — stronger events signal; needs GDELT recount (~45 min).
+- Danish Straits: PortWatch tracks only the Øresund (not the Great Belt) → index marked *partial coverage*. Step 6: estimate Danish traffic from Baltic oil ports (Primorsk, Ust-Luga, St Petersburg, Gdańsk, …) via Port→ROUTES_THROUGH→Chokepoint.
+- PortWatch daily *port* data: CSV download is generated on demand and hits the shared quota (chokepoint CSV is cached and does not) → step 6 needs a robust fetch strategy.
 - GDELT outage 14–22 Jun 2025 overlaps the Israel–Iran war: that event cannot be backtested.
 
 ## Known limits
