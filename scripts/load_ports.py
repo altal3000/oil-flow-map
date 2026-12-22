@@ -127,9 +127,11 @@ def select_ports(driver):
     sea = {r.portid for r in db.itertuples()
            if r.vessel_count_tanker >= SEA_MIN_TANKERS and sea_exit(r.lon, r.lat, r.ISO3)}
     sea -= top | refinery
+    from load_pipelines import pipeline_port_ids
+    pipeline = pipeline_port_ids(db) - top - refinery - sea
     print(f"  top {TOP_PORTS} tanker ports + {len(refinery)} refinery ports "
-          f"+ {len(sea)} enclosed-sea ports")
-    return db[db["portid"].isin(top | refinery | sea)]
+          f"+ {len(sea)} enclosed-sea ports + {len(pipeline)} pipeline-end ports")
+    return db[db["portid"].isin(top | refinery | sea | pipeline)]
 
 
 def hdx_country_files():
