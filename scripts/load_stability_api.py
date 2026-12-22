@@ -2,7 +2,7 @@
 load_stability_api.py
 Fetches World Bank political stability scores (WGI "Political Stability and
 Absence of Violence/Terrorism", estimate) from the World Bank API and stores
-them in Neo4j — same structure as load_stability.py, but automated and current.
+them in Neo4j — automated and current (replaced the old CSV-based loader).
 
 Source: World Bank API, indicator GOV_WGI_PV.EST (source 3, WGI). Free, no key.
 Scale: about -2.5 (least stable) to +2.5 (most stable).
