@@ -163,3 +163,23 @@ Each phase: code → you review → run → commit, with your approval at each s
 - EIA (barrels) ↔ Comtrade (tonnes) conversion adds ~2–3% uncertainty depending on crude grade.
 - Climate TRACE refineries: no operating-status field (closed sites may remain); reference year not stated. Port→Refinery links are inferred (distance / pipeline), labelled as such.
 - Port→Chokepoint routing is still a rule (geography), but now weighted by measured port activity instead of guesses.
+
+## Step 6 plan — infrastructure layer (Dec 2026)
+
+Goal: Neo4j as a fast layer to trace oil through nodes. Questions the app must answer:
+1. If a chokepoint closes, which countries and refineries lose oil, and how much?
+2. Which ports feed a refinery, and which chokepoints does its oil pass?
+3. Which Baltic ports depend on the Danish Straits? (→ Danish traffic estimate)
+
+New nodes: ~300 oil ports (PortWatch, weekly tanker activity in yearly bundles);
+~730 refineries (Climate TRACE, capacity).
+
+Links (every inferred link carries `inferred: true` + method):
+| Link | Basis | Type |
+|---|---|---|
+| Port → Country | location | fact |
+| Refinery → nearest Port | distance rule | inferred |
+| Port → Chokepoint | sea-region geography | inferred |
+| Trade route (Country→Country) → Chokepoints | standard shipping routes | inferred |
+
+First task: reliable fetch of PortWatch daily port data (on-demand CSV hits the shared quota).
