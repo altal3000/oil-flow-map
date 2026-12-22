@@ -127,7 +127,7 @@ Each component standardised (z-score vs its own history); weights documented in 
 1. **PortWatch chokepoints** — load daily transits, replace guessed flows, fix Hormuz picture. *Biggest win, smallest scope.*
 2. **Daily signals**: sentiment history, GDELT events, market indicators → disruption signal; index rebuild on measured data.
 3. **Comtrade + EIA country flows** with source hierarchy and provenance — replace regional CSVs.
-4. **PortWatch ports + Climate TRACE refineries** + Port→Chokepoint and Port→Refinery links → infrastructure drill-down.
+4. **PortWatch ports + Climate TRACE refineries** + GDELT event counts around major oil ports (Black Sea attacks etc. hit ports, not straits) + Port→Chokepoint and Port→Refinery links → infrastructure drill-down.
 5. **WGI API + GEM pipelines**, remove all leftovers, freshness checks.
 6. Web app (separate plan).
 
@@ -142,6 +142,12 @@ Each phase: code → you review → run → commit, with your approval at each s
 3. ~~Pipelines~~ → **decided: GEM, manual download via form (~yearly)**, staleness alert if file > 12 months old. Note: latest GEM release is March 2025 (checked 2026-12-21) despite "updated annually"
 4. ~~Port scope~~ → **decided: ~295 ports** (top-50 tanker ports + nearest port of each coastal refinery; top-50 alone covered only 23% of coastal refining capacity), **weekly, stored as yearly bundles**
 5. ~~EI data~~ → **decided: replace with Comtrade (all years) + EIA for US imports**; EI used only as yearly benchmark
+
+## Signal notes (step 2d)
+
+- Bosphorus: event component off — the box is Istanbul city news; traffic + market only.
+- Possible later improvement: Red Sea box (11–20°N, 38–44°E, excl. Sana'a) — stronger events signal; needs GDELT recount (~45 min).
+- GDELT outage 14–22 Jun 2025 overlaps the Israel–Iran war: that event cannot be backtested.
 
 ## Known limits
 
