@@ -3,8 +3,10 @@ load_ports.py
 Oil ports and their weekly tanker activity (IMF PortWatch).
 
 Ports:     the TOP_PORTS ports with the most tanker visits (PortWatch ports
-           database). "Tanker" is PortWatch's category: crude, product and
-           chemical tankers.
+           database), plus the nearest port (same country, ≤ REFINERY_KM)
+           of every refinery in Neo4j — so coastal refineries can be linked
+           (run load_refineries.py first). "Tanker" is PortWatch's category:
+           crude, product and chemical tankers.
 Activity:  daily port data, summed to complete ISO weeks (Mon–Sun):
            tanker port calls, tanker import and export volume (metric tonnes,
            PortWatch estimates from ship draught).
@@ -41,6 +43,7 @@ import time
 from datetime import datetime, UTC
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import requests
 from dotenv import load_dotenv
@@ -59,6 +62,7 @@ HDX_SUFFIX   = "daily-port-activity-data-and-shipment-estimates"
 RAW_DIR      = Path("data/raw/portwatch")
 
 TOP_PORTS   = 300
+REFINERY_KM = 50
 MAX_RETRIES = 5
 MAX_AGE     = 21      # days: fail if the newest complete week is older than this
 
@@ -84,7 +88,27 @@ def download(url, path, label):
     raise RuntimeError(f"{label}: download failed")
 
 
-def select_ports():
+def haversine_km(lat1, lon1, lat2, lon2):
+    lat1, lon1, lat2, lon2 = map(np.radians, (lat1, lon1, lat2, lon2))
+    a = np.sin((lat2 - lat1) / 2) ** 2 + np.cos(lat1) * np.cos(lat2) * np.sin((lon2 - lon1) / 2) ** 2
+    return 6371 * 2 * np.arcsin(np.sqrt(a))
+
+
+def refinery_ports(db, driver):
+    """portids of the nearest same-country port (≤ REFINERY_KM) for each refinery."""
+    with driver.session() as s:
+        r = pd.DataFrame(s.run("MATCH (f:Refinery) RETURN f.iso3 AS iso3, f.lat AS lat, f.lon AS lon").data())
+    if r.empty:
+        print("  WARNING: no refineries in Neo4j — refinery ports not added")
+        return set()
+    d = haversine_km(r.lat.values[:, None], r.lon.values[:, None],
+                     db.lat.values[None, :], db.lon.values[None, :])
+    d = np.where(r.iso3.values[:, None] == db.ISO3.values[None, :], d, np.inf)
+    near = d.min(axis=1) <= REFINERY_KM
+    return set(db.portid.values[d.argmin(axis=1)][near])
+
+
+def select_ports(driver):
     path = RAW_DIR / "ports_db.csv"
     try:
         download(PORTS_DB_URL, path, "ports database")
@@ -93,7 +117,10 @@ def select_ports():
             raise
         print("  ports database unavailable — using the saved copy")
     db = pd.read_csv(path, encoding="utf-8-sig")
-    return db.nlargest(TOP_PORTS, "vessel_count_tanker")
+    top = set(db.nlargest(TOP_PORTS, "vessel_count_tanker")["portid"])
+    extra = refinery_ports(db, driver) - top
+    print(f"  top {TOP_PORTS} tanker ports + {len(extra)} refinery ports")
+    return db[db["portid"].isin(top | extra)]
 
 
 def hdx_country_files():
@@ -186,22 +213,22 @@ def write_to_neo4j(driver, ports, yearly):
 
 
 def main():
-    print(f"Selecting top {TOP_PORTS} tanker ports...")
-    ports = select_ports()
-    print(f"  {len(ports)} ports in {ports['ISO3'].nunique()} countries")
-    print("Downloading daily port data from HDX...")
-    w, last_day = weekly(ports)
-    yearly = buckets(w)
-    newest = w["week_start"].max()
-    print(f"  {w['portid'].nunique()} ports, weeks {w['week_start'].min():%Y-%m-%d} → "
-          f"{newest:%Y-%m-%d} (data through {last_day:%Y-%m-%d}), {len(yearly)} port-years")
-    age = (pd.Timestamp.now() - (newest + pd.Timedelta(days=6))).days
-    if age > MAX_AGE:
-        raise RuntimeError(f"newest complete week ended {age} days ago — HDX files look stale")
-    if "--dry-run" in sys.argv:
-        return ports, w, yearly
     driver = GraphDatabase.driver(URI, auth=(USER, PASSWORD))
     try:
+        print("Selecting ports...")
+        ports = select_ports(driver)
+        print(f"  {len(ports)} ports in {ports['ISO3'].nunique()} countries")
+        print("Downloading daily port data from HDX...")
+        w, last_day = weekly(ports)
+        yearly = buckets(w)
+        newest = w["week_start"].max()
+        print(f"  {w['portid'].nunique()} ports, weeks {w['week_start'].min():%Y-%m-%d} → "
+              f"{newest:%Y-%m-%d} (data through {last_day:%Y-%m-%d}), {len(yearly)} port-years")
+        age = (pd.Timestamp.now() - (newest + pd.Timedelta(days=6))).days
+        if age > MAX_AGE:
+            raise RuntimeError(f"newest complete week ended {age} days ago — HDX files look stale")
+        if "--dry-run" in sys.argv:
+            return ports, w, yearly
         write_to_neo4j(driver, ports, yearly)
     finally:
         driver.close()
