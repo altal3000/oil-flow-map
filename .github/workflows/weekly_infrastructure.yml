@@ -1,0 +1,55 @@
+name: Weekly Infrastructure Pipeline
+
+# Refineries, ports and their weekly tanker activity, inferred links, the
+# Danish Straits estimate, route options and the vulnerability index.
+# Thursday 10:00 UTC: PortWatch's weekly HDX files are refreshed by Wednesday
+# (and its Tuesday maintenance window is avoided). Order matters:
+# refineries → ports → links → Danish estimate → routes → index.
+# Downloads ~600 MB of HDX port files per run (not cached).
+
+on:
+  schedule:
+    - cron: '0 10 * * 4'
+  workflow_dispatch:
+
+concurrency:
+  group: neo4j-writes
+  cancel-in-progress: false
+
+env:
+  NEO4J_URI:      ${{ secrets.NEO4J_URI }}
+  NEO4J_USERNAME: ${{ secrets.NEO4J_USERNAME }}
+  NEO4J_PASSWORD: ${{ secrets.NEO4J_PASSWORD }}
+
+jobs:
+  run-pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements.txt
+
+      - name: Refineries (Climate TRACE)
+        run: python scripts/load_refineries.py
+      - name: Ports and weekly tanker activity (PortWatch via HDX)
+        id: ports
+        if: ${{ !cancelled() }}
+        run: python scripts/load_ports.py
+      # The next three read the HDX files the ports step downloads
+      - name: Refinery → port and port → chokepoint links
+        if: ${{ !cancelled() && steps.ports.outcome == 'success' }}
+        run: python scripts/build_links.py
+      - name: Danish Straits estimate
+        if: ${{ !cancelled() && steps.ports.outcome == 'success' }}
+        run: python scripts/build_danish_estimate.py
+      - name: Route options per trade flow
+        if: ${{ !cancelled() && steps.ports.outcome == 'success' }}
+        run: python scripts/build_routes.py
+      - name: Vulnerability index
+        if: ${{ !cancelled() }}
+        run: python scripts/build_vulnerability_index.py

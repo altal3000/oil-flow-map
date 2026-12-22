@@ -23,7 +23,12 @@ Writes to Neo4j:
     (OilPipeline)-[:CONNECTS {inferred, distance_km, method}]->(Port)
         nearest tanker port to a pipeline end, ≤ PORT_KM; plus sourced
         overrides where the terminal is offshore (PORT_OVERRIDES).
-        load_ports.py adds these ports to its port set (pipeline_port_ids).
+        The port ids are also stored on the pipeline (port_ids), so
+        load_ports.py includes them without needing the GEM files.
+
+New GEM release (manual, about once a year): download into data/raw/gem/,
+then run load_pipelines.py → load_ports.py → load_pipelines.py (the second
+run links the ports the first run asked load_ports to add).
     (Pipeline {id: 'pipe_…'})-[:SAME_AS]->(OilPipeline)
         the app's existing strategic pipeline nodes, unchanged otherwise
 Separate label so the current app (which reads :Pipeline) is unaffected.
@@ -205,13 +210,10 @@ def build(names, db):
     return pipes, links[links["pipeline_id"].isin(pipes["pipeline_id"])]
 
 
-def pipeline_port_ids(db):
-    """Ports at pipeline ends — used by load_ports.py to include them."""
-    return set(build({}, db)[1]["pid"])
-
-
 def write_to_neo4j(driver, pipes, links):
     now = datetime.now(UTC).isoformat()
+    pipes = pipes.assign(port_ids=pipes["pipeline_id"].map(
+        links.groupby("pipeline_id")["pid"].apply(list)).apply(lambda v: v if isinstance(v, list) else []))
     rows = pipes.drop(columns=["ends"]).astype(object).where(pipes.drop(columns=["ends"]).notna(), None)
     with driver.session() as s:
         s.run("CREATE CONSTRAINT oilpipeline_id IF NOT EXISTS "
@@ -224,6 +226,7 @@ def write_to_neo4j(driver, pipes, links):
                 SET p.name = r.name, p.status = r.status, p.capacity_bpd = r.capacity_bpd,
                     p.countries = r.countries, p.owner = r.owner, p.parent = r.parent,
                     p.length_km = r.length_km, p.start_year = r.start_year, p.wiki = r.wiki,
+                    p.port_ids = r.port_ids,
                     p.source = 'Global Energy Monitor GOIT', p.loaded_at = $now
                 WITH p, r
                 UNWIND r.iso3 AS iso3

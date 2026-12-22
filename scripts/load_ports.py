@@ -8,7 +8,8 @@ Ports:     the TOP_PORTS ports with the most tanker visits (PortWatch ports
            (run load_refineries.py first), plus every port with ≥ SEA_MIN_TANKERS
            tanker visits in an enclosed sea (Persian Gulf, Baltic, Black Sea) —
            needed to trace traffic through Hormuz, the Danish Straits and the
-           Bosphorus. "Tanker" is PortWatch's category:
+           Bosphorus, plus the ports at crude pipeline ends (stored on
+           OilPipeline nodes by load_pipelines.py). "Tanker" is PortWatch's category:
            crude, product and chemical tankers.
 Activity:  daily port data, summed to complete ISO weeks (Mon–Sun):
            tanker port calls, tanker import and export volume (metric tonnes,
@@ -98,6 +99,16 @@ def haversine_km(lat1, lon1, lat2, lon2):
     return 6371 * 2 * np.arcsin(np.sqrt(a))
 
 
+def pipeline_ports(driver):
+    """portids at crude pipeline ends, stored by load_pipelines.py."""
+    with driver.session() as s:
+        ids = {r["pid"] for r in s.run(
+            "MATCH (p:OilPipeline) UNWIND coalesce(p.port_ids, []) AS pid RETURN DISTINCT pid")}
+    if not ids:
+        print("  WARNING: no pipelines in Neo4j — pipeline-end ports not added")
+    return ids
+
+
 def refinery_ports(db, driver):
     """portids of the nearest same-country port (≤ REFINERY_KM) for each refinery."""
     with driver.session() as s:
@@ -127,8 +138,7 @@ def select_ports(driver):
     sea = {r.portid for r in db.itertuples()
            if r.vessel_count_tanker >= SEA_MIN_TANKERS and sea_exit(r.lon, r.lat, r.ISO3)}
     sea -= top | refinery
-    from load_pipelines import pipeline_port_ids
-    pipeline = pipeline_port_ids(db) - top - refinery - sea
+    pipeline = pipeline_ports(driver) - top - refinery - sea
     print(f"  top {TOP_PORTS} tanker ports + {len(refinery)} refinery ports "
           f"+ {len(sea)} enclosed-sea ports + {len(pipeline)} pipeline-end ports")
     return db[db["portid"].isin(top | refinery | sea | pipeline)]

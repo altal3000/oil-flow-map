@@ -1,0 +1,45 @@
+name: Monthly Trade and Balance Pipeline
+
+# Crude trade between countries (UN Comtrade + EIA), production and
+# consumption (EIA), political stability (World Bank). These sources update
+# monthly to yearly. 4th of the month, 10:00 UTC. Route options are rebuilt
+# by the weekly pipeline, so new trade data reaches them within a week.
+# Pipelines (Global Energy Monitor) are not here: a manual download once per
+# release — see scripts/load_pipelines.py.
+
+on:
+  schedule:
+    - cron: '0 10 4 * *'
+  workflow_dispatch:
+
+concurrency:
+  group: neo4j-writes
+  cancel-in-progress: false
+
+env:
+  NEO4J_URI:      ${{ secrets.NEO4J_URI }}
+  NEO4J_USERNAME: ${{ secrets.NEO4J_USERNAME }}
+  NEO4J_PASSWORD: ${{ secrets.NEO4J_PASSWORD }}
+  EIA_API_KEY:    ${{ secrets.EIA_API_KEY }}
+
+jobs:
+  run-pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240   # Comtrade's keyless quota can force long waits
+
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements.txt
+
+      - name: Crude trade flows (Comtrade + EIA)
+        run: python scripts/load_trade_flows.py
+      - name: Production and consumption (EIA)
+        if: ${{ !cancelled() }}
+        run: python scripts/load_oil_balance.py
+      - name: Political stability (World Bank)
+        if: ${{ !cancelled() }}
+        run: python scripts/load_stability_api.py
