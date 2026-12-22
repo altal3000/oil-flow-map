@@ -146,10 +146,12 @@ def fetch_static_scores():
     return scores
 
 
-def update_neo4j(entity_id, sentiment_score, exposure_score, is_pipeline=False):
-    label  = "Pipeline" if is_pipeline else "Chokepoint"
-    driver = get_driver()
+def update_neo4j(driver, entity_id, sentiment_score, exposure_score,
+                 n_articles, is_pipeline=False):
+    label = "Pipeline" if is_pipeline else "Chokepoint"
+    now   = datetime.now(UTC)
     with driver.session() as session:
+        # Current values on the node (read by the app)
         session.run(f"""
             MATCH (n:{label} {{id: $id}})
             SET n.sentiment_score    = $sentiment_score,
@@ -159,8 +161,19 @@ def update_neo4j(entity_id, sentiment_score, exposure_score, is_pipeline=False):
         """, id=entity_id,
              sentiment_score=float(sentiment_score) if sentiment_score is not None else None,
              exposure_score=float(exposure_score),
-             updated_at=datetime.now(UTC).isoformat())
-    driver.close()
+             updated_at=now.isoformat())
+        # Dated history: one Sentiment node per entity per day (re-runs overwrite)
+        session.run(f"""
+            MATCH (n:{label} {{id: $id}})
+            MERGE (s:Sentiment {{entity_id: $id, date: date($date)}})
+            MERGE (n)-[:SENTIMENT]->(s)
+            SET s.score      = $sentiment_score,
+                s.n_articles = $n_articles,
+                s.source     = 'NewsData.io + VADER',
+                s.loaded_at  = $updated_at
+        """, id=entity_id, date=now.date().isoformat(),
+             sentiment_score=float(sentiment_score) if sentiment_score is not None else None,
+             n_articles=n_articles, updated_at=now.isoformat())
 
 
 def main():
@@ -174,6 +187,12 @@ def main():
     print(f"  {len(static_scores)} entities found")
 
     results = []
+    driver  = get_driver()
+    with driver.session() as session:
+        session.run("""
+            CREATE CONSTRAINT sentiment_key IF NOT EXISTS
+            FOR (s:Sentiment) REQUIRE (s.entity_id, s.date) IS UNIQUE
+        """)
 
     for entity_id, query in SEARCH_QUERIES.items():
         is_pipeline = entity_id.startswith("pipe_")
@@ -194,7 +213,8 @@ def main():
         else:
             print(f"no news → {exposure_score:.4f} (static)")
 
-        update_neo4j(entity_id, sentiment, exposure_score, is_pipeline)
+        update_neo4j(driver, entity_id, sentiment, exposure_score,
+                     len(articles), is_pipeline)
 
         results.append({
             "id":             entity_id,
@@ -203,6 +223,8 @@ def main():
             "exposure_score": exposure_score,
             "updated_at":     datetime.now(UTC).isoformat(),
         })
+
+    driver.close()
 
     df = pd.DataFrame(results)
     os.makedirs("data/processed", exist_ok=True)
