@@ -10,10 +10,14 @@
     "postinstall": "mkdir -p public/maplibre && cp node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs public/maplibre/"
   },
   "dependencies": {
+    "@base-ui/react": "^1.10.0",
     "@deck.gl/core": "^9.4.3",
     "@deck.gl/layers": "^9.4.3",
     "@deck.gl/mapbox": "^9.4.3",
     "@deck.gl/react": "^9.4.3",
+    "class-variance-authority": "^0.7.1",
+    "cn": "^0.5.2",
+    "lucide-react": "^1.95.0",
     "maplibre-gl": "^6.23.1",
     "neo4j-driver": "^6.3.2",
     "next": "16.5.3",
@@ -21,7 +25,9 @@
     "react-dom": "19.3.1",
     "react-map-gl": "^8.1.3",
     "recharts": "^3.11.3",
-    "server-only": "^0.0.1"
+    "server-only": "^0.0.1",
+    "shadcn": "^4.24.1",
+    "tw-animate-css": "^1.5.0"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
