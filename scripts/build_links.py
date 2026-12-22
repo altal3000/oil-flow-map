@@ -12,6 +12,13 @@ Links built:
         mostly pipeline-fed inland plants, but also coastal plants whose port
         shows no tracked tanker traffic (e.g. Iran, where ships switch off AIS).
 
+    (Port)-[:EXITS_VIA {method, certainty}]->(Chokepoint)
+        only for ports in enclosed seas, where geography leaves one way out
+        to the ocean: Persian Gulf → Hormuz, Baltic → Danish Straits,
+        Black Sea → Bosphorus. Ports on seas with two exits (Red Sea,
+        Mediterranean) get no link here — that depends on destination and
+        belongs to trade routes.
+
 Every run deletes and rebuilds the links it owns, so rule changes apply cleanly.
 
 Run from project root (after load_refineries.py and load_ports.py):
@@ -38,6 +45,47 @@ MIN_TANKER_CALLS = 26      # ≈ one tanker every 4 weeks over two years
 RECENT_WEEKS     = 104
 METHOD = (f"nearest same-country port within {MAX_KM} km with ≥{MIN_TANKER_CALLS} "
           f"tanker calls in the last {RECENT_WEEKS} weeks (PortWatch)")
+
+
+# Persian Gulf west of the Strait of Hormuz; excludes the UAE's Gulf of Oman coast
+# (Fujairah, Khor Fakkan) on the far side of the Musandam peninsula. (lon, lat)
+PERSIAN_GULF = [(47.5, 30.7), (50.5, 30.7), (57.0, 27.6), (57.0, 26.9), (56.45, 26.45),
+                (56.05, 25.4), (55.5, 24.0), (51.0, 23.8), (47.5, 28.5)]
+BALTIC_COUNTRIES = {"DNK", "SWE", "FIN", "EST", "LVA", "LTU", "POL", "DEU", "RUS"}
+
+
+def in_polygon(lon, lat, poly):
+    inside, j = False, len(poly) - 1
+    for i in range(len(poly)):
+        (xi, yi), (xj, yj) = poly[i], poly[j]
+        if (yi > lat) != (yj > lat) and lon < (xj - xi) * (lat - yi) / (yj - yi) + xi:
+            inside = not inside
+        j = i
+    return inside
+
+
+def sea_exit(lon, lat, iso3):
+    """Chokepoint a port's ships must pass to reach the ocean, or None."""
+    if in_polygon(lon, lat, PERSIAN_GULF):
+        return "chk_hormuz", "Persian Gulf: only exit is the Strait of Hormuz"
+    north_sea_germany = iso3 == "DEU" and lat < 53.8          # Hamburg, Bremen, Elbe ports
+    if iso3 in BALTIC_COUNTRIES and 53.3 <= lat <= 66 and 9.8 <= lon <= 31 and not north_sea_germany:
+        kattegat = (lat >= 56.3 and lon < 13.0) or (55.9 <= lat < 56.3 and lon < 12.6)
+        if not kattegat:
+            return "chk_danish", "Baltic Sea: only ocean exit is the Danish Straits (or the small-ship Kiel Canal)"
+    if 40.95 <= lat <= 47.5 and 27.4 <= lon <= 42.0 and not (lat < 41.2 and lon < 29.3):
+        return "chk_bosphorus", "Black Sea: only exit is the Bosphorus"
+    return None
+
+
+def port_exit_links(ports):
+    rows = []
+    for r in ports.itertuples():
+        hit = sea_exit(r.lon, r.lat, r.iso3)
+        if hit:
+            rows.append({"pid": r.pid, "pname": r.pname, "iso3": r.iso3,
+                         "chk": hit[0], "method": hit[1], "calls_2y": r.calls_2y})
+    return pd.DataFrame(rows)
 
 
 def haversine_km(lat1, lon1, lat2, lon2):
@@ -76,6 +124,21 @@ def refinery_links(ref, ports):
     return ref
 
 
+def write_exits(driver, exits):
+    now = datetime.now(UTC).isoformat()
+    with driver.session() as s:
+        def tx(t):
+            t.run("MATCH (:Port)-[l:EXITS_VIA]->(:Chokepoint) DELETE l")
+            t.run("""
+                UNWIND $rows AS r
+                MATCH (p:Port {portid: r.pid}), (c:Chokepoint {id: r.chk})
+                CREATE (p)-[:EXITS_VIA {inferred: true, certainty: 'geographic',
+                         method: r.method, built_at: $now}]->(c)
+            """, rows=exits[["pid", "chk", "method"]].to_dict("records"), now=now)
+        s.execute_write(tx)
+    print(f"  {len(exits)} port→chokepoint links written")
+
+
 def write_to_neo4j(driver, links):
     now = datetime.now(UTC).isoformat()
     rows = [{"rid": r.rid, "pid": r.pid if r.coastal else None, "coastal": bool(r.coastal),
@@ -107,9 +170,12 @@ def main():
         print(f"Refinery→port: {len(c)} of {len(links)} refineries linked, "
               f"{c.cap.sum() / links.cap.sum() * 100:.0f}% of world capacity; "
               f"{len(links) - len(c)} without a port link")
+        exits = port_exit_links(ports)
+        print(f"Port→chokepoint: {exits['chk'].value_counts().to_dict()}")
         if "--dry-run" in sys.argv:
-            return links
+            return links, exits
         write_to_neo4j(driver, links)
+        write_exits(driver, exits)
     finally:
         driver.close()
     print("Done.")

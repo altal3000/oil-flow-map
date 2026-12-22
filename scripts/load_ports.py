@@ -5,7 +5,10 @@ Oil ports and their weekly tanker activity (IMF PortWatch).
 Ports:     the TOP_PORTS ports with the most tanker visits (PortWatch ports
            database), plus the nearest port (same country, ≤ REFINERY_KM)
            of every refinery in Neo4j — so coastal refineries can be linked
-           (run load_refineries.py first). "Tanker" is PortWatch's category:
+           (run load_refineries.py first), plus every port with ≥ SEA_MIN_TANKERS
+           tanker visits in an enclosed sea (Persian Gulf, Baltic, Black Sea) —
+           needed to trace traffic through Hormuz, the Danish Straits and the
+           Bosphorus. "Tanker" is PortWatch's category:
            crude, product and chemical tankers.
 Activity:  daily port data, summed to complete ISO weeks (Mon–Sun):
            tanker port calls, tanker import and export volume (metric tonnes,
@@ -63,6 +66,7 @@ RAW_DIR      = Path("data/raw/portwatch")
 
 TOP_PORTS   = 300
 REFINERY_KM = 50
+SEA_MIN_TANKERS = 100
 MAX_RETRIES = 5
 MAX_AGE     = 21      # days: fail if the newest complete week is older than this
 
@@ -118,9 +122,14 @@ def select_ports(driver):
         print("  ports database unavailable — using the saved copy")
     db = pd.read_csv(path, encoding="utf-8-sig")
     top = set(db.nlargest(TOP_PORTS, "vessel_count_tanker")["portid"])
-    extra = refinery_ports(db, driver) - top
-    print(f"  top {TOP_PORTS} tanker ports + {len(extra)} refinery ports")
-    return db[db["portid"].isin(top | extra)]
+    from build_links import sea_exit
+    refinery = refinery_ports(db, driver) - top
+    sea = {r.portid for r in db.itertuples()
+           if r.vessel_count_tanker >= SEA_MIN_TANKERS and sea_exit(r.lon, r.lat, r.ISO3)}
+    sea -= top | refinery
+    print(f"  top {TOP_PORTS} tanker ports + {len(refinery)} refinery ports "
+          f"+ {len(sea)} enclosed-sea ports")
+    return db[db["portid"].isin(top | refinery | sea)]
 
 
 def hdx_country_files():
