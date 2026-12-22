@@ -14,11 +14,24 @@ Sources are never averaged.
 Conversion: 7.33 barrels per tonne (standard average for crude; actual
 varies ~±3% by grade).
 
+Weight: the report's net weight, if its price per tonne is plausible:
+within PRICE_BAND of the year's average price (crude grades differ by
+~±20%). The year's average comes from reports inside PRICE_MIN–PRICE_MAX,
+then again from reports inside the band around that first estimate. Some countries report only a value (Spain, UK,
+Belgium, Greece) or a weight that is clearly wrong (Thailand's quantity
+field). Those flows are converted from value at the year's average price
+per tonne of all plausible reports (standard unit-value method) and get
+method '…_value_converted' — an estimate, labelled as such.
+
 Which countries are asked: each year, two calls get every reporter's total
-crude imports and exports; the TOP_REPORTERS largest traders are then asked
-for their partner detail, BATCH reporters per call. Their reports name all
-partners, so smaller countries are still covered (2024 check: top 40 = 99%
-of reported volume, top 60 = 100%). Keeps the keyless quota far away.
+crude imports and exports; the TOP_REPORTERS largest traders by VALUE are
+then asked for their partner detail, BATCH reporters per call (value, not
+weight: some large importers report no weight). Their reports name all
+partners, so smaller countries are still covered (top 80 = 99.9% of
+reported value in every year 2019–2025). Keeps the keyless quota far away.
+
+Check: each reporting importer's total in the result is compared with its
+own world total; differences over 10% are printed.
 
 Raw layer (as received, gitignored):
     data/raw/comtrade/{year}/{M|X}_world.json      totals per reporter
@@ -30,7 +43,8 @@ Writes to Neo4j:
     Missing Country nodes are created (iso3 + name from Comtrade reference).
 
 Modes:
-    (default)                 latest 2 years (Comtrade revises recent data)
+    (default)                 latest 2 years (Comtrade revises recent data);
+                              a run replaces all TRADES of the years it loads
     --years 2019-2025         explicit range (one-time history load)
     --dry-run                 fetch + build, print summary, no Neo4j writes
 
@@ -72,7 +86,10 @@ USA           = "USA"
 PAUSE         = 2.0      # seconds between Comtrade calls (keyless preview throttles hard)
 MAX_RETRIES   = 8
 ROW_CAP       = 500      # preview returns at most 500 rows per call
-TOP_REPORTERS = 60
+TOP_REPORTERS = 80
+PRICE_MIN     = 150      # $/tonne — plausible annual crude unit values
+PRICE_MAX     = 1500     #   (2020 low ≈ $300/t, 2022 high ≈ $750/t)
+PRICE_BAND    = (0.6, 1.6)   # plausible share of the year's average price
 # EIA origin names that differ from Comtrade's names
 EIA_NAME_FIX  = {"united kingdom": "GBR", "united states": "USA", "russia": "RUS",
                  "venezuela": "VEN", "congo (brazzaville)": "COG",
@@ -176,13 +193,14 @@ def comtrade_year(year, reporters, refresh):
                         lambda: comtrade_call(year, flow, f"Comtrade {flow} {year} totals",
                                               partnerCode=0)):
             if r["reporterCode"] in reporters:
-                size[r["reporterCode"]] += r.get("netWgt") or 0
+                size[r["reporterCode"]] += r.get("primaryValue") or 0
     top = sorted(size, key=lambda c: -size[c])[:TOP_REPORTERS]
     if not top:
-        return [], []
+        return [], [], []
     m = cached(d / "M_partners.json", lambda: comtrade_partners(year, "M", top))
     x = cached(d / "X_partners.json", lambda: comtrade_partners(year, "X", top))
-    return m, x
+    m_world = json.loads((d / "M_world.json").read_text())
+    return m, x, m_world
 
 
 def eia_us_imports(year, refresh):
@@ -206,13 +224,33 @@ def eia_us_imports(year, refresh):
     return cached(path, fetch)
 
 
-def volume_t(row):
-    """Net weight in tonnes; falls back to quantity when it is in kg."""
-    if row.get("netWgt"):
-        return row["netWgt"] / 1000
-    if row.get("qtyUnitCode") == 8 and row.get("qty"):
-        return row["qty"] / 1000
+def reported_t(row, lo=PRICE_MIN, hi=PRICE_MAX):
+    """Reported weight in tonnes (net weight, else quantity in kg) if its $/t is in [lo, hi]."""
+    t = row["netWgt"] / 1000 if row.get("netWgt") else \
+        row["qty"] / 1000 if row.get("qtyUnitCode") == 8 and row.get("qty") else None
+    v = row.get("primaryValue")
+    if t and v and lo <= v / t <= hi:
+        return t
     return None
+
+
+def year_price(rows):
+    """Average $/tonne of the year's plausible reports (two passes, outliers dropped)."""
+    def avg(lo, hi):
+        pairs = [(r["primaryValue"], reported_t(r, lo, hi)) for r in rows if reported_t(r, lo, hi)]
+        return sum(v for v, _ in pairs) / sum(t for _, t in pairs)
+    first = avg(PRICE_MIN, PRICE_MAX)
+    return avg(first * PRICE_BAND[0], first * PRICE_BAND[1])
+
+
+def volume(row, price, method):
+    """(tonnes, method): reported weight if plausible for the year, else value / year price."""
+    t = reported_t(row, price * PRICE_BAND[0], price * PRICE_BAND[1])
+    if t:
+        return t, method
+    if row.get("primaryValue"):
+        return row["primaryValue"] / price, method + "_value_converted"
+    return None, method
 
 
 # ── Build one year ────────────────────────────────────────────────────────────
@@ -221,7 +259,8 @@ def build_year(year, reporters, partners, refresh):
     flows = {}                       # (exporter, importer) → record
     importer_reported = set()
 
-    m_rows, x_rows = comtrade_year(year, reporters, refresh)
+    m_rows, x_rows, m_world = comtrade_year(year, reporters, refresh)
+    price = year_price(m_rows + x_rows)
 
     # 2. Importer reports
     for r in m_rows:
@@ -229,16 +268,18 @@ def build_year(year, reporters, partners, refresh):
         if not iso or not exp or exp == iso:
             continue
         importer_reported.add(iso)
-        flows[(exp, iso)] = {"volume_t": volume_t(r), "value_usd": r.get("primaryValue"),
-                             "source": "UN Comtrade", "method": "importer_report"}
+        t, method = volume(r, price, "importer_report")
+        flows[(exp, iso)] = {"volume_t": t, "value_usd": r.get("primaryValue"),
+                             "source": "UN Comtrade", "method": method}
 
     # 3. Mirror: exporter reports, only for importers that reported nothing
     for r in x_rows:
         iso, imp = reporters.get(r["reporterCode"]), iso_of.get(r["partnerCode"])
         if not iso or not imp or imp == iso or imp in importer_reported or (iso, imp) in flows:
             continue
-        flows[(iso, imp)] = {"volume_t": volume_t(r), "value_usd": r.get("primaryValue"),
-                             "source": "UN Comtrade", "method": "mirror_exporter_report"}
+        t, method = volume(r, price, "mirror_exporter_report")
+        flows[(iso, imp)] = {"volume_t": t, "value_usd": r.get("primaryValue"),
+                             "source": "UN Comtrade", "method": method}
 
     # 1. US: replace with EIA (official national energy statistics)
     for k in [k for k in flows if k[1] == USA]:
@@ -263,8 +304,21 @@ def build_year(year, reporters, partners, refresh):
     df = pd.DataFrame([{"year": year, "exporter": e, "importer": i, **v}
                        for (e, i), v in flows.items()])
     print(f"  {year}: {len(df)} flows | importers reporting: {len(importer_reported)} | "
-          f"methods: {df['method'].value_counts().to_dict()}")
+          f"${price:.0f}/t | methods: {df['method'].value_counts().to_dict()}")
+    check_totals(year, df, m_world, reporters)
     return df
+
+
+def check_totals(year, df, m_world, reporters):
+    """Each reporting importer's value in the result vs its own world total."""
+    got = df[df["source"] == "UN Comtrade"].groupby("importer")["value_usd"].sum()
+    off = []
+    for r in m_world:
+        iso, v = reporters.get(r["reporterCode"]), r.get("primaryValue") or 0
+        if iso and iso != USA and v > 1e8 and abs(got.get(iso, 0) / v - 1) > 0.10:
+            off.append(f"{iso} {got.get(iso, 0) / v:.0%}")
+    if off:
+        print(f"  {year}: importers whose total differs >10% from their own report: {', '.join(off)}")
 
 
 # ── Load ──────────────────────────────────────────────────────────────────────
@@ -273,20 +327,25 @@ def write_to_neo4j(driver, df, partners):
     isos = sorted(set(df["exporter"]) | set(df["importer"]))
     loaded_at = datetime.now(UTC).isoformat()
     rows = df.astype(object).where(df.notna(), None).to_dict("records")
+    years = sorted({int(y) for y in df["year"]})
     with driver.session() as s:
         s.run("""
             UNWIND $rows AS r
             MERGE (c:Country {iso3: r.iso3})
             ON CREATE SET c.id = r.iso3, c.name = r.name, c.source = 'UN Comtrade reference'
         """, rows=[{"iso3": i, "name": names.get(i, i)} for i in isos])
-        s.execute_write(lambda tx: tx.run("""
+        def tx_write(tx):
+            # replace whole years: pairs that dropped out must not linger
+            tx.run("MATCH ()-[t:TRADES]->() WHERE t.year IN $years DELETE t", years=years)
+            tx.run("""
             UNWIND $rows AS r
             MATCH (a:Country {iso3: r.exporter}), (b:Country {iso3: r.importer})
             MERGE (a)-[t:TRADES {year: r.year}]->(b)
             SET t.volume_t = r.volume_t, t.value_usd = r.value_usd,
                 t.source = r.source, t.method = r.method,
                 t.commodity = 'crude oil (HS 2709)', t.loaded_at = $loaded_at
-        """, rows=rows, loaded_at=loaded_at))
+            """, rows=rows, loaded_at=loaded_at)
+        s.execute_write(tx_write)
     print(f"  {len(rows)} TRADES relationships upserted ({len(isos)} countries)")
 
 
