@@ -7,6 +7,9 @@ them in Neo4j — same structure as load_stability.py, but automated and current
 Source: World Bank API, indicator GOV_WGI_PV.EST (source 3, WGI). Free, no key.
 Scale: about -2.5 (least stable) to +2.5 (most stable).
 
+Also creates Country nodes (iso3 + name) for countries the index needs
+but the country list lacks (e.g. Yemen, Djibouti for Bab el-Mandeb).
+
 Writes to Neo4j (for every Country node with an iso3 code):
     Country.stability_score_{year}
     Country.stability_latest, Country.stability_latest_year
@@ -64,6 +67,26 @@ def fetch(iso3_codes):
     return records
 
 
+def ensure_countries(driver, needed):
+    """Create minimal Country nodes for needed iso3 codes that do not exist yet."""
+    with driver.session() as s:
+        have = {r["iso3"] for r in s.run("MATCH (c:Country) RETURN c.iso3 AS iso3")}
+    missing = sorted(set(needed) - have)
+    if not missing:
+        return []
+    resp = requests.get(f"https://api.worldbank.org/v2/country/{';'.join(missing)}",
+                        params={"format": "json"}, timeout=60)
+    resp.raise_for_status()
+    names = {c["id"]: c["name"] for c in resp.json()[1]}
+    with driver.session() as s:
+        s.run("""
+            UNWIND $rows AS r
+            MERGE (c:Country {iso3: r.iso3})
+            ON CREATE SET c.id = r.iso3, c.name = r.name, c.source = 'World Bank API'
+        """, rows=[{"iso3": i, "name": names.get(i, i)} for i in missing])
+    return missing
+
+
 def write_to_neo4j(driver, records):
     with driver.session() as session:
         session.execute_write(lambda tx: tx.run("""
@@ -88,6 +111,12 @@ def write_to_neo4j(driver, records):
 def main():
     driver = GraphDatabase.driver(URI, auth=(USER, PASSWORD))
     try:
+        from build_vulnerability_index import CHOKEPOINT_COUNTRIES, PIPELINE_COUNTRIES
+        needed = {c for m in (CHOKEPOINT_COUNTRIES, PIPELINE_COUNTRIES)
+                  for cs in m.values() for c in cs}
+        added = ensure_countries(driver, needed)
+        if added:
+            print(f"  added missing countries: {added}")
         with driver.session() as s:
             codes = [r["iso3"] for r in s.run(
                 "MATCH (c:Country) WHERE c.iso3 IS NOT NULL RETURN DISTINCT c.iso3 AS iso3")]
