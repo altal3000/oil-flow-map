@@ -95,9 +95,16 @@ def load(driver):
                    e.events AS events, e.conflict_events AS conflict,
                    e.global_events AS global, e.avg_goldstein AS goldstein
         """).data())
+        # Danish Straits: PortWatch sees only the Øresund → use the Baltic-port
+        # estimate (build_danish_estimate.py); the ratio logic is unit-free.
         traffic = pd.DataFrame(s.run("""
-            MATCH (w:TransitWeek) RETURN w.chokepoint_id AS cp,
-                   toString(w.week_start) AS week_start, w.n_tanker AS n_tanker
+            MATCH (w:TransitWeek) WHERE w.chokepoint_id <> 'chk_danish'
+            RETURN w.chokepoint_id AS cp, toString(w.week_start) AS week_start,
+                   w.n_tanker AS n_tanker
+            UNION ALL
+            MATCH (t:TransitEstimateWeek {chokepoint_id: 'chk_danish'})
+            RETURN t.chokepoint_id AS cp, toString(t.week_start) AS week_start,
+                   t.cargo_tanker_t AS n_tanker
         """).data())
         market = pd.DataFrame(s.run("""
             MATCH (m:MarketDay) RETURN m.symbol AS symbol, toString(m.date) AS date,
