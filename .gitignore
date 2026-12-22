@@ -24,3 +24,5 @@ data/processed/
 .ipynb_checkpoints/
 # Raw source downloads — refetched on each run
 data/raw/portwatch/
+data/raw/comtrade/
+data/raw/eia/
