@@ -177,9 +177,9 @@ export default function Explorer(p: Props) {
       }} />
 
       {/* One column: search on top, then whatever is selected; wider while a profile is open */}
-      <aside className={`absolute top-3 left-3 z-10 flex max-h-[calc(100%-1.5rem)] flex-col gap-3 overflow-y-auto rounded-lg border border-white/10 bg-zinc-950/90 p-4 text-sm shadow-xl backdrop-blur transition-[width,max-height] duration-200 ${country !== ALL || selectedCp || port
-        ? `w-96 max-md:inset-x-0 max-md:top-auto max-md:bottom-0 max-md:w-auto max-md:rounded-b-none max-md:border-x-0 max-md:border-b-0 max-md:pt-0 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] ${DRAWER_CLASS[size]}`   // phones: a drawer at the bottom
-        : "w-56 max-md:w-44 max-md:p-2"}`}>
+      <aside className={`absolute top-3 left-3 z-10 flex max-h-[calc(100%-1.5rem)] flex-col gap-3 text-sm transition-[width,max-height] duration-200 ${country !== ALL || selectedCp || port
+        ? `w-96 overflow-y-auto rounded-lg border border-white/10 bg-zinc-950/90 p-4 shadow-xl backdrop-blur max-md:inset-x-0 max-md:top-auto max-md:bottom-0 max-md:w-auto max-md:rounded-b-none max-md:border-x-0 max-md:border-b-0 max-md:pt-0 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] ${DRAWER_CLASS[size]}`   // phones: a drawer at the bottom
+        : "w-56 max-md:w-44"}`}>   {/* nothing open: just the search field on the map */}
         {(country !== ALL || selectedCp || port) && (
           <button aria-label={size === "full" ? "Shrink the panel" : "Enlarge the panel"}
                   onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setDragY(e.clientY); }} onPointerUp={(e) => endDrag(e.clientY)}
@@ -193,7 +193,7 @@ export default function Explorer(p: Props) {
                     itemToStringLabel={(iso3: string) => names[iso3] ?? iso3}
                     onValueChange={(v) => (v ? selectCountry(v) : setCountry(ALL))}>
             <ComboboxInput placeholder={narrow ? "Country" : "Search a country"} showTrigger={false}
-                           showClear={country !== ALL} className="h-8 w-full">
+                           showClear={country !== ALL} className="h-9 w-full bg-zinc-900! shadow-lg shadow-black/50">
               <InputGroupAddon align="inline-start"><Search className="size-4 text-dim" /></InputGroupAddon>
             </ComboboxInput>
             <ComboboxContent>
