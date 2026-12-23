@@ -9,6 +9,7 @@ import type { MarketDay, OutlookMonth } from "@/lib/data";
 const BLUE = "#338ced", ORANGE = "#e76624", AQUA = "#00a888";
 const AXIS = { fill: "#a1a1aa", fontSize: 11 };
 const GRID = "#27272a";
+const GUIDE = "#71717a";      // zero / 100 / today lines: 3:1 against the panel (the grid stays faint)
 const ANIM = 500;     // ms; Recharts default is 1500
 const TIP = { background: "#18181b", border: "1px solid #3f3f46", fontSize: 12 };
 
@@ -52,7 +53,7 @@ export default function PricesView({ days, outlook }: { days: MarketDay[]; outlo
     }));
   }, [days, range]);
 
-  if (!rows.length) return <p className="p-6 text-sm text-zinc-500">No price data.</p>;
+  if (!rows.length) return <p className="p-6 text-sm text-dim">No price data.</p>;
   const first = rows[0], last = rows[rows.length - 1];
   const firstOf = (k: "brent" | "wti" | "spread") => rows.find((r) => r[k] != null)?.[k] ?? null;
   const lastOf = (k: "brent" | "wti" | "spread") => [...rows].reverse().find((r) => r[k] != null)?.[k] ?? null;
@@ -87,7 +88,7 @@ export default function PricesView({ days, outlook }: { days: MarketDay[]; outlo
       <section className="flex flex-col gap-3">
         <div>
           <h2 className="text-sm font-medium">Signs of stress at sea</h2>
-          <p className="text-xs text-zinc-500">Two market signals behind the chokepoint status on the map.</p>
+          <p className="text-xs text-dim">Two market signals behind the chokepoint status on the map.</p>
         </div>
         <div className="grid gap-6 md:grid-cols-2">
       <Panel title="Brent minus WTI" note="How much more a barrel of Brent costs than one of WTI, $ per barrel. It widens when crude shipped by sea gets scarce, or when US crude cannot get out.">
@@ -95,7 +96,7 @@ export default function PricesView({ days, outlook }: { days: MarketDay[]; outlo
           <CartesianGrid vertical={false} stroke={GRID} />
           <XAxis dataKey="date" tickFormatter={month} minTickGap={40} tick={AXIS} axisLine={false} tickLine={false} />
           <YAxis domain={["auto", "auto"]} tickFormatter={(v: number) => `$${v}`} tick={AXIS} axisLine={false} tickLine={false} width={44} />
-          <ReferenceLine y={0} stroke="#52525b" />
+          <ReferenceLine y={0} stroke={GUIDE} />
           <Tooltip contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} labelFormatter={(l) => day(String(l))} formatter={(v) => usd(Number(v))} />
           <Line dataKey="spread" name="Brent minus WTI" stroke={BLUE} strokeWidth={2} dot={false} connectNulls animationDuration={ANIM} />
         </LineChart>
@@ -107,7 +108,7 @@ export default function PricesView({ days, outlook }: { days: MarketDay[]; outlo
           <CartesianGrid vertical={false} stroke={GRID} />
           <XAxis dataKey="date" tickFormatter={month} minTickGap={40} tick={AXIS} axisLine={false} tickLine={false} />
           <YAxis domain={["auto", "auto"]} tick={AXIS} axisLine={false} tickLine={false} width={44} />
-          <ReferenceLine y={100} stroke="#52525b" />
+          <ReferenceLine y={100} stroke={GUIDE} />
           <Tooltip contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} labelFormatter={(l) => day(String(l))} formatter={(v) => Number(v).toFixed(0)} />
           <Legend wrapperStyle={{ fontSize: 12 }} />
           <Line dataKey="froI" name="Frontline (FRO)" stroke={BLUE} strokeWidth={2} dot={false} connectNulls animationDuration={ANIM} />
@@ -131,7 +132,7 @@ function Stat({ label, unit, now, then, since }: {
     <div className="rounded-lg border border-white/10 bg-zinc-900/60 p-4">
       <div className="text-xs text-zinc-400">{label}</div>
       <div className="mt-1 text-2xl font-semibold tabular-nums">{now != null ? usd(now) : "–"}</div>
-      <div className="text-xs text-zinc-500">{unit}</div>
+      <div className="text-xs text-dim">{unit}</div>
       {change != null && (
         <div className="mt-2 text-xs text-zinc-400">
           {change >= 0 ? "+" : "−"}{usd(Math.abs(change))} since {day(since)}
@@ -147,7 +148,7 @@ function Panel({ title, note, tall, children }: {
   return (
     <section className="rounded-lg border border-white/10 bg-zinc-900/40 p-4">
       <h2 className="text-sm font-medium">{title}</h2>
-      <p className="mt-0.5 text-xs text-zinc-500">{note}</p>
+      <p className="mt-0.5 text-xs text-dim">{note}</p>
       <div className={tall ? "mt-3 h-80" : "mt-3 h-64"}>
         <ResponsiveContainer width="100%" height="100%">{children}</ResponsiveContainer>
       </div>
@@ -176,7 +177,7 @@ function Outlook({ months }: { months: OutlookMonth[] }) {
         <CartesianGrid vertical={false} stroke={GRID} />
         <XAxis dataKey="month" tickFormatter={mon} minTickGap={30} tick={AXIS} axisLine={false} tickLine={false} />
         <YAxis domain={["auto", "auto"]} tickFormatter={(v: number) => `$${v}`} tick={AXIS} axisLine={false} tickLine={false} width={44} />
-        {lastHist && <ReferenceLine x={lastHist} stroke="#52525b" strokeDasharray="2 2" />}
+        {lastHist && <ReferenceLine x={lastHist} stroke={GUIDE} strokeDasharray="2 2" />}
         <Tooltip contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} labelFormatter={(l) => label(String(l))}
                  formatter={(v, n) => [usd(Number(v)), String(n)]} />
         <Legend wrapperStyle={{ fontSize: 12 }} />

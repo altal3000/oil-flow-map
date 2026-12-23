@@ -8,6 +8,7 @@ const TABS = [
   { href: "/", label: "Map" },
   { href: "/trade", label: "Trade" },
   { href: "/prices", label: "Prices" },
+  { href: "/about", label: "About" },
 ];
 
 /** Title, the page tabs, and an optional note on the right. */
@@ -15,7 +16,7 @@ export default function SiteHeader({ children }: { children?: React.ReactNode })
   const path = usePathname();
   return (
     <header className="sticky top-0 z-20 flex items-center justify-between gap-4 border-b border-white/10 bg-zinc-950 px-5 py-2">
-      <div className="flex items-center gap-6">
+      <div className="flex items-center gap-10">
         <h1 className="text-sm font-semibold tracking-wide">Oil Flow Map</h1>
         <nav className="flex gap-1">
           {TABS.map((t) => (
@@ -27,7 +28,7 @@ export default function SiteHeader({ children }: { children?: React.ReactNode })
           ))}
         </nav>
       </div>
-      {children && <span className="text-xs text-zinc-500">{children}</span>}
+      {children && <span className="text-xs text-dim">{children}</span>}
     </header>
   );
 }

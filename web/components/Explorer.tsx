@@ -8,8 +8,7 @@ import PortPanel from "@/components/PortPanel";
 import LayerControl from "@/components/LayerControl";
 import { ONE_CARGO_MT, rank, type Side } from "@/components/TradeTable";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import YearSelect from "@/components/YearSelect";
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from "@/components/ui/combobox";
 import type { Chokepoint, Country, CountryYear, Dependent, Flow, Port, Refinery, TradeTotals } from "@/lib/data";
 
@@ -35,6 +34,9 @@ function useFetched<T>(url: string | null): T | null {
   return url ? store[url] ?? null : null;
 }
 
+const NONE: Dependent[] = [];          // stable empty lists (no new array each render)
+const NO_YEARS: CountryYear[] = [];
+
 export default function Explorer(p: Props) {
   const [year, setYear] = useState(p.initialYear);
   // One selection at a time: a country (profile panel) or a chokepoint (traffic panel)
@@ -49,14 +51,16 @@ export default function Explorer(p: Props) {
   const [zoomOut, setZoomOut] = useState(0);       // bumped by a panel's close button: back to the world view
   const [layersOn, setLayersOn] = useState<string[]>(["pipelines", "ports", "chokepoints"]);
 
-  const fetchedFlows = useFetched<Flow[]>(year === p.initialYear ? null : `/api/flows?year=${year}`);
+  const fetchedFlows = useFetched<Flow[]>(year === p.initialYear ? null : `/data/flows/${year}.json`);
   const flows = useMemo(() => (year === p.initialYear ? p.initialFlows : fetchedFlows ?? []),
     [year, p.initialYear, p.initialFlows, fetchedFlows]);
 
-  const dependents = useFetched<Dependent[]>(chokepoint === ALL ? null : `/api/dependents?chokepoint=${chokepoint}&year=${year}`);
-  const history = useFetched<CountryYear[]>(country === ALL ? null : `/api/country?iso3=${country}`);
-  const ports = useFetched<Port[]>(layersOn.includes("ports") ? `/api/ports?year=${year}` : null);
-  const refineries = useFetched<Refinery[]>(layersOn.includes("refineries") ? "/api/refineries" : null);
+  const dependentsByCp = useFetched<Record<string, Dependent[]>>(chokepoint === ALL ? null : `/data/dependents/${year}.json`);
+  const dependents = chokepoint === ALL ? null : dependentsByCp?.[chokepoint] ?? (dependentsByCp ? NONE : null);
+  const histories = useFetched<Record<string, CountryYear[]>>(country === ALL ? null : "/data/country-history.json");
+  const history = country === ALL ? null : histories?.[country] ?? (histories ? NO_YEARS : null);
+  const ports = useFetched<Port[]>(layersOn.includes("ports") ? `/data/ports/${year}.json` : null);
+  const refineries = useFetched<Refinery[]>(layersOn.includes("refineries") ? "/data/refineries.json" : null);
 
   const names = useMemo(() => Object.fromEntries(p.countries.map((c) => [c.iso3, c.name])), [p.countries]);
   const countryIds = useMemo(() => p.countries.map((c) => c.iso3), [p.countries]);
@@ -65,7 +69,7 @@ export default function Explorer(p: Props) {
   const [sidePick, setSidePick] = useState<{ country: string; side: Side } | null>(null);
   const [worldSide, setWorldSide] = useState<Side>("out");
   const worldOn = layersOn.includes("trade");     // world shading: a layer, off until asked for
-  const totals = useFetched<TradeTotals>(worldOn ? "/api/trade-totals" : null);
+  const totals = useFetched<TradeTotals>(worldOn ? "/data/trade-totals.json" : null);
   const side: Side = country === ALL ? "out" : sidePick?.country === country ? sidePick.side
     : rank(flows, "in", country).reduce((t, r) => t + r.mt, 0) > rank(flows, "out", country).reduce((t, r) => t + r.mt, 0)
       ? "in" : "out";
@@ -122,6 +126,7 @@ export default function Explorer(p: Props) {
         showPipelines={layersOn.includes("pipelines")}
         showChokepoints={layersOn.includes("chokepoints")}
         ports={layersOn.includes("ports") ? ports ?? [] : null}
+        portYear={year}
         refineries={layersOn.includes("refineries") ? refineries ?? [] : null}
         onEmptyClick={() => { setCountry(ALL); setChokepoint(ALL); setPort(null); }}
         onCountryClick={(iso3) => (iso3 === country || !names[iso3] ? setCountry(ALL) : selectCountry(iso3))}
@@ -129,8 +134,8 @@ export default function Explorer(p: Props) {
 
       {worldOn && country === ALL && chokepoint === ALL && !port && (
         <div className="absolute bottom-8 left-1/2 z-10 flex -translate-x-1/2 items-center gap-3 rounded-lg border border-white/10 bg-zinc-950/90 px-3 py-2 text-xs text-zinc-300 shadow-xl backdrop-blur">
-          <span>World crude trade, {year}</span>
-          <span className="flex items-center gap-1 text-zinc-500">
+          <span className="flex items-center gap-2">World crude trade <YearSelect years={p.years} year={year} onYear={setYear} /></span>
+          <span className="flex items-center gap-1 text-dim">
             less
             <span className="h-2 w-20 rounded-full"
                   style={{ background: `linear-gradient(to right, transparent, ${worldSide === "out" ? "#fb923c" : "#38bdf8"})` }} />
@@ -151,18 +156,7 @@ export default function Explorer(p: Props) {
 
       {/* One column: search on top, then whatever is selected; wider while a profile is open */}
       <aside className={`absolute top-3 left-3 z-10 flex max-h-[calc(100%-1.5rem)] flex-col gap-3 overflow-y-auto rounded-lg border border-white/10 bg-zinc-950/90 p-4 text-sm shadow-xl backdrop-blur transition-[width] duration-200 ${country !== ALL || selectedCp || port ? "w-96" : "w-56"}`}>
-        <div className="flex items-center justify-between gap-2">
-          <Label>Year</Label>
-          <Select items={Object.fromEntries(p.years.map((y) => [y, String(y)]))}
-                  value={String(year)} onValueChange={(v) => v && setYear(Number(v))}>
-            <SelectTrigger size="sm" className="w-28"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {[...p.years].reverse().map((y) => <SelectItem key={y} value={String(y)}>{y}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </div>
-
-        {country === ALL && !port && (
+        {country === ALL && !port && chokepoint === ALL && (
           <Combobox items={countryIds} value={country === ALL ? null : country}
                     itemToStringLabel={(iso3: string) => names[iso3] ?? iso3}
                     onValueChange={(v) => (v ? selectCountry(v) : setCountry(ALL))}>
@@ -176,15 +170,10 @@ export default function Explorer(p: Props) {
           </Combobox>
         )}
 
-        {chokepoint !== ALL && (
-          <p className="text-xs text-zinc-500">
-            Violet: countries behind {selectedCp?.name}. Darker: no other way to the ocean.
-          </p>
-        )}
 
 
         {country !== ALL && (
-          <CountryPanel iso3={country} names={names} year={year} flows={flows} history={history}
+          <CountryPanel iso3={country} names={names} year={year} years={p.years} onYear={setYear} flows={flows} history={history}
                         side={side} onSide={(s) => setSidePick({ country, side: s })}
                         onPick={selectCountry} onClose={() => { setCountry(ALL); setZoomOut((n) => n + 1); }}
                         onShowAll={() => setShowAll((n) => n + 1)} />
@@ -197,7 +186,7 @@ export default function Explorer(p: Props) {
                      onClose={() => { setPort(null); setZoomOut((n) => n + 1); }} />
         )}
         {selectedCp && (
-          <ChokepointPanel chokepoint={selectedCp} dependents={dependents} year={year}
+          <ChokepointPanel chokepoint={selectedCp} all={p.chokepoints} dependents={dependents} year={year}
                            onClose={() => { setChokepoint(ALL); setZoomOut((n) => n + 1); }} />
         )}
       </aside>

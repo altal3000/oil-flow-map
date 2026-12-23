@@ -5,7 +5,7 @@ import type { CountryYear } from "@/lib/data";
 
 // Same meaning as on the map: orange = out of the country, blue = into it
 const OUT = "#fb923c", IN = "#38bdf8";
-const AXIS = { fill: "#a1a1aa", fontSize: 10 };
+const AXIS = { fill: "#a1a1aa", fontSize: 11 };
 const TIP = { background: "#18181b", border: "1px solid #3f3f46", fontSize: 12 };
 const ANIM = 500;
 
@@ -13,7 +13,7 @@ const num = (v: unknown, digits: number) => (v == null ? "no data" : Number(v).t
 
 /** A country since 2019: oil production and consumption (EIA), crude exports and imports (UN Comtrade). */
 export default function CountryHistory({ name, years }: { name: string; years: CountryYear[] | null }) {
-  if (!years) return <p className="text-xs text-zinc-500">Loading {name}’s history…</p>;
+  if (!years) return <p className="text-xs text-dim">Loading {name}’s history…</p>;
   const partial = years.find((y) => y.productionMonths != null && y.productionMonths < 12);
   const trade = years.filter((y) => y.exportsMt != null || y.importsMt != null);
 
@@ -53,11 +53,11 @@ function Chart({ title, unit, note, children }: {
   return (
     <section>
       <h3 className="text-xs font-medium text-zinc-200">{title}</h3>
-      <p className="text-xs text-zinc-500">{unit}</p>
+      <p className="text-xs text-dim">{unit}</p>
       <div className="mt-1 h-36">
         <ResponsiveContainer width="100%" height="100%">{children}</ResponsiveContainer>
       </div>
-      {note && <p className="text-xs text-zinc-500">{note}</p>}
+      {note && <p className="text-xs text-dim">{note}</p>}
     </section>
   );
 }

@@ -18,7 +18,7 @@ export default function TradeView({ years, countries, initialYear, initialFlows 
   useEffect(() => {
     if (byYear[year]) return;
     let cancelled = false;
-    fetch(`/api/flows?year=${year}`).then((r) => r.json())
+    fetch(`/data/flows/${year}.json`).then((r) => r.json())
       .then((f: Flow[]) => { if (!cancelled) setByYear((m) => ({ ...m, [year]: f })); });
     return () => { cancelled = true; };
   }, [year, byYear]);
@@ -48,7 +48,7 @@ export default function TradeView({ years, countries, initialYear, initialFlows 
           </SelectContent>
         </Select>
       </div>
-      {!flows ? <p className="text-sm text-zinc-500">Loading…</p> : (
+      {!flows ? <p className="text-sm text-dim">Loading…</p> : (
         <div className="grid gap-6 md:grid-cols-2">
           <Ranking title="Exporters" color={OUT} flows={flows} side="out" names={names} year={year} picked={picked} onPick={pick} />
           <Ranking title="Importers" color={IN} flows={flows} side="in" names={names} year={year} picked={picked} onPick={pick} />
@@ -79,7 +79,7 @@ function Ranking({ title, color, flows, side, names, year, picked, onPick }: {
   return (
     <section className="rounded-lg border border-white/10 bg-zinc-900/40 p-4">
       <h2 className="text-sm font-medium">{title}, {year}</h2>
-      <p className="mt-0.5 text-xs text-zinc-500">
+      <p className="mt-0.5 text-xs text-dim">
         {otherName
           ? `Bright part: crude ${side === "out" ? "sold to" : "bought from"} ${otherName}`
           : `World total ${total.toFixed(0)} million tonnes · the top ${TOP} ${side === "out" ? "sell" : "buy"} ${Math.round((100 * data.reduce((t, d) => t + d.mt, 0)) / total)}% of it`}

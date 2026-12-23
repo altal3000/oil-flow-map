@@ -53,10 +53,10 @@ export default function TradeTable({ flows, country, names, year, side, onSide, 
       </ToggleGroup>
       <div className="mb-2 max-h-56 overflow-y-auto border-b border-white/10 pb-2">            {/* fits a short list; a long one scrolls */}
       {rows.length === 0 ? (
-        <p className="text-xs text-zinc-500">{emptyNote()}</p>
+        <p className="text-xs text-dim">{emptyNote()}</p>
       ) : (
         <table className="w-full text-xs">
-          <thead className="sticky top-0 bg-zinc-950 text-zinc-500">
+          <thead className="sticky top-0 bg-zinc-950 text-dim">
             <tr>
               <th className="pb-1 text-left font-normal">Country</th>
               <th className="pb-1 text-right font-normal">Million tonnes</th>
@@ -67,7 +67,7 @@ export default function TradeTable({ flows, country, names, year, side, onSide, 
             {rows.map((r) => (
               <tr key={r.iso3} onClick={() => onPick(r.iso3)}
                   title={r.mt < ONE_CARGO_MT ? "Under 0.1 million tonnes a year: an occasional cargo, or an error in the report" : undefined}
-                  className={`cursor-pointer hover:bg-white/5 ${r.mt < ONE_CARGO_MT ? "text-zinc-500" : "text-zinc-200"}`}>
+                  className={`cursor-pointer hover:bg-white/5 ${r.mt < ONE_CARGO_MT ? "text-dim" : "text-zinc-200"}`}>
                 <td className="py-0.5">{names[r.iso3] ?? r.iso3}</td>
                 <td className="py-0.5 text-right tabular-nums">{mt(r.mt)}</td>
                 <td className="py-0.5 text-right tabular-nums text-zinc-400">

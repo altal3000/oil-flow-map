@@ -91,6 +91,7 @@ type Props = {
   showPipelines: boolean;
   showChokepoints: boolean;
   ports: Port[] | null;                        // null = layer off
+  portYear: number;                            // year the port totals cover
   refineries: Refinery[] | null;               // null = layer off
 };
 
@@ -189,7 +190,14 @@ export default function OilMap(p: Props) {
           if (!s) return [0, 0, 0, 0];
           return [...BEHIND_COLOR, s === "only" ? 170 : 60];
         },
-        getLineColor: (f) => (f.properties.iso3 === p.selectedCountry ? [255, 255, 255, 220] : [0, 0, 0, 0]),
+        // A thin full-colour outline on every shaded country, so even the lightest shade is seen (3:1)
+        getLineColor: (f) => {
+          const iso3 = f.properties.iso3;
+          if (iso3 === p.selectedCountry) return [255, 255, 255, 220];
+          if (p.partners?.volumes[iso3]) return [...(p.partners.side === "out" ? OUT_COLOR : IN_COLOR), 255];
+          if (p.shading?.[iso3]) return [...BEHIND_COLOR, 255];
+          return [0, 0, 0, 0];
+        },
         lineWidthMinPixels: 1,
         pickable: true,
         autoHighlight: true,
@@ -197,7 +205,7 @@ export default function OilMap(p: Props) {
         onHover: (i: PickingInfo<CountryFeature>) =>
           setHover(i.object ? { x: i.x, y: i.y, country: i.object.properties.name, iso3: i.object.properties.iso3 } : null),
         onClick: (i: PickingInfo<CountryFeature>) => { if (i.object) p.onCountryClick(i.object.properties.iso3); },
-        updateTriggers: { getFillColor: [p.selectedCountry, p.shading, p.partners], getLineColor: p.selectedCountry },
+        updateTriggers: { getFillColor: [p.selectedCountry, p.shading, p.partners], getLineColor: [p.selectedCountry, p.shading, p.partners] },
       }),
       new GeoJsonLayer<PipeProps, PathStyleExtensionProps<Feature<Geometry, PipeProps>>>({
         id: "pipelines",
@@ -295,6 +303,8 @@ export default function OilMap(p: Props) {
           const map = e.target;
           map.getStyle().layers.forEach(({ id }) => {
             if (!KEEP_LAYERS.has(id)) map.setLayoutProperty(id, "visibility", "none");
+            // Borders and coasts at about 3:1 against land (the style's own grey is 1.75:1)
+            if (id.startsWith("boundary_country")) map.setPaintProperty(id, "line-color", "rgb(100,100,100)");
           });
           // Credits start folded behind the (i) button; MapLibre opens them until the first drag
           map.once("idle", () => map.getContainer().querySelector(".maplibregl-compact")
@@ -331,7 +341,7 @@ export default function OilMap(p: Props) {
           )}
           {hover.iso3 && p.partners?.world && (p.partners.top?.[hover.iso3]?.length ?? 0) > 0 && (
             <div className="mt-2.5 border-t border-white/10 pt-2 text-zinc-400">
-              <div className="mb-0.5 text-zinc-500">{p.partners.side === "out" ? "Top buyers" : "Top suppliers"}, million tonnes</div>
+              <div className="mb-0.5 text-dim">{p.partners.side === "out" ? "Top buyers" : "Top suppliers"}, million tonnes</div>
               {p.partners.top![hover.iso3].map((t) => (
                 <div key={t.iso3} className="flex justify-between gap-4">
                   <span>{p.names[t.iso3] ?? t.iso3}</span>
@@ -342,7 +352,7 @@ export default function OilMap(p: Props) {
           )}
           {hover.chokepoint && <ChokepointTip c={hover.chokepoint} />}
           {hover.pipe && <PipeTip d={hover.pipe} names={p.names} />}
-          {hover.port && <PortTip d={hover.port} names={p.names} cpName={cpName} />}
+          {hover.port && <PortTip d={hover.port} year={p.portYear} names={p.names} cpName={cpName} />}
           {hover.refinery && <RefineryTip d={hover.refinery} names={p.names} />}
         </div>
       )}
@@ -371,7 +381,7 @@ function ChokepointTip({ c }: { c: Chokepoint }) {
           {c.coverage === "estimated" && " (traffic estimated)"}
         </div>
       )}
-      <div className="mt-1 text-zinc-500">Click for details</div>
+      <div className="mt-1 text-dim">Click for details</div>
     </>
   );
 }
@@ -387,9 +397,9 @@ function PipeTip({ d, names }: { d: PipeProps; names: Record<string, string> }) 
       {d.ports.length > 0 && <div className="text-zinc-400">Reaches the sea at {d.ports.join(", ")}</div>}
       {d.offshore && <div className="text-zinc-400">Starts at an offshore oil field</div>}
       {d.schematic
-        ? <div className="text-zinc-500">Exact route unknown: dashed line joins its ends</div>
-        : d.accuracy === "low" && <div className="text-zinc-500">Route drawn approximately (source: low accuracy)</div>}
-      <div className="mt-1 text-zinc-500">Global Energy Monitor</div>
+        ? <div className="text-dim">Exact route unknown: dashed line joins its ends</div>
+        : d.accuracy === "low" && <div className="text-dim">Route drawn approximately (source: low accuracy)</div>}
+      <div className="mt-1 text-dim">Global Energy Monitor</div>
     </>
   );
 }
@@ -406,20 +416,20 @@ function RefineryTip({ d, names }: { d: Refinery; names: Record<string, string> 
       </div>
       {d.owners.length > 0 && <div className="text-zinc-400">Owner: {d.owners.slice(0, 2).join(", ")}{d.owners.length > 2 && " and others"}</div>}
       {d.ports.length > 0 && <div className="text-zinc-400">Crude arrives through {d.ports.join(", ")}</div>}
-      <div className="mt-1 text-zinc-500">Capacity is an estimate, rated low confidence (Climate TRACE)</div>
+      <div className="mt-1 text-dim">Capacity is an estimate, rated low confidence (Climate TRACE)</div>
     </>
   );
 }
 
-function PortTip({ d, names, cpName }: { d: Port; names: Record<string, string>; cpName: Record<string, string> }) {
+function PortTip({ d, year, names, cpName }: { d: Port; year: number; names: Record<string, string>; cpName: Record<string, string> }) {
   return (
     <>
       <div className="font-medium">{d.name}</div>
       <div className="text-zinc-400">{names[d.iso3] ?? d.iso3}</div>
       <div className="text-zinc-300">
-        Tankers loaded {formatVolume(d.exportMt)}, unloaded {formatVolume(d.importMt)}
+        {year}: tankers loaded {formatVolume(d.exportMt)}, unloaded {formatVolume(d.importMt)}
       </div>
-      <div className="text-zinc-500">Crude and oil products together (IMF PortWatch, ship tracking)</div>
+      <div className="text-dim">Crude and oil products together (IMF PortWatch, ship tracking)</div>
       {d.refineries > 0 && <div className="text-zinc-400">Supplies {d.refineries} {d.refineries === 1 ? "refinery" : "refineries"} nearby</div>}
       {d.pipelines.length > 0 && <div className="text-zinc-400">Pipelines: {d.pipelines.slice(0, 3).join(", ")}{d.pipelines.length > 3 && " and more"}</div>}
       {d.chokepoint && <div className="text-zinc-400">Must pass {cpName[d.chokepoint] ?? d.chokepoint} to reach the ocean</div>}
@@ -471,7 +481,7 @@ function Sparkline({ points, year, color }: {
                   fill={q.unreported ? "#18181b" : rgb} stroke={rgb} strokeWidth={1} />
         ))}
       </svg>
-      <div className="text-zinc-500">
+      <div className="text-dim">
         <div>{points[0].year}–{points[points.length - 1].year}</div>
         {change && <div className="text-zinc-300">{change}</div>}
         {points.some((q) => q.unreported) && <div>hollow: not reported</div>}

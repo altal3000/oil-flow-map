@@ -1,4 +1,3 @@
-import "server-only";
 import neo4j, { Driver, Integer } from "neo4j-driver";
 
 // One driver per server process; it pools connections itself.

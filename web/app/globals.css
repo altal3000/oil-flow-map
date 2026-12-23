@@ -5,6 +5,8 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
+  /* Secondary text: the dimmest grey that still meets 4.5:1 contrast on every dark surface used */
+  --color-dim: #86868f;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-sans);
@@ -104,7 +106,7 @@ body {
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.704 0.191 22.216);
   --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
+  --input: oklch(0.53 0 0);   /* field outlines at ~3.5:1 on the dark panels (was 1.5:1) */
   --ring: oklch(0.556 0 0);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
@@ -137,3 +139,20 @@ body {
 .recharts-wrapper *:focus {
   outline: none;
 }
+
+/* MapLibre's own controls (zoom, credits): a raised surface, one step lighter than the map (Material dark theme) */
+.maplibregl-ctrl-group {
+  background: #27272a !important;
+  border: 1px solid rgb(255 255 255 / 0.12);
+  box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.4) !important;
+}
+.maplibregl-ctrl-group button + button { border-top-color: rgb(255 255 255 / 0.1) !important; }
+.maplibregl-ctrl-group button:not(:disabled):hover { background-color: #3f3f46 !important; }
+.maplibregl-ctrl button .maplibregl-ctrl-icon { filter: invert(0.9); }
+.maplibregl-ctrl-attrib.maplibregl-compact {
+  background: #27272a !important;
+  color: #d4d4d8;
+  border: 1px solid rgb(255 255 255 / 0.1);
+}
+.maplibregl-ctrl-attrib.maplibregl-compact a { color: #d4d4d8; }
+.maplibregl-ctrl-attrib-button { filter: invert(0.85); }

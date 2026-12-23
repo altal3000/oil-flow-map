@@ -20,7 +20,7 @@ export default function Home() {
         Click a country, chokepoint or port for its details · Circles: chokepoints, colour = status today, size = vulnerability
       </SiteHeader>
       <div className="flex-1">
-        <Suspense fallback={<div className="grid h-full place-items-center text-sm text-zinc-500">Loading map…</div>}>
+        <Suspense fallback={<div className="grid h-full place-items-center text-sm text-dim">Loading map…</div>}>
           <ExplorerWithData />
         </Suspense>
       </div>
