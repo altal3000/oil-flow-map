@@ -1,16 +1,17 @@
 "use client";
 
 import { formatVolume } from "@/lib/format";
-import { useMemo, useState } from "react";
-import Map, { NavigationControl, useControl } from "react-map-gl/maplibre";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import Map, { NavigationControl, useControl, type MapRef, type ViewState } from "react-map-gl/maplibre";
+import countryPoints from "@/lib/country-points.json";
 import { MapboxOverlay, type MapboxOverlayProps } from "@deck.gl/mapbox";
-import { ArcLayer, GeoJsonLayer, ScatterplotLayer } from "@deck.gl/layers";
+import { ArcLayer, GeoJsonLayer, IconLayer, ScatterplotLayer } from "@deck.gl/layers";
 import { PathStyleExtension, type PathStyleExtensionProps } from "@deck.gl/extensions";
-import type { PickingInfo } from "@deck.gl/core";
+import type { Layer, PickingInfo } from "@deck.gl/core";
 import type { Feature, Geometry } from "geojson";
 import { setWorkerUrl } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import type { Chokepoint, Flow, Port, Status } from "@/lib/data";
+import type { Chokepoint, Flow, Port, Refinery, Status } from "@/lib/data";
 
 // Bundlers can't resolve MapLibre's worker; serve a copy from /public (postinstall script).
 setWorkerUrl("/maplibre/maplibre-gl-worker.mjs");
@@ -33,8 +34,16 @@ const BEHIND_COLOR: RGB = [167, 139, 250];  // violet = country behind the selec
 const PIPE_COLOR: RGB = [168, 162, 158];    // warm grey: pipelines are background, not data
 const PORT_COLOR: RGB = [228, 228, 231];    // light grey = oil port
 
-const ATTRIBUTION = "Pipelines: Global Energy Monitor (CC BY 4.0) · Ports and traffic: IMF PortWatch · " +
-  "Trade: UN Comtrade · Borders: Natural Earth";
+const REFINERY_COLOR: RGB = [214, 211, 209]; // pale square = refinery (ports are round dots)
+// Square outline with a faint fill, so the whole square is hoverable; coloured by getColor (mask)
+const SQUARE = {
+  id: "square", width: 32, height: 32, mask: true,
+  url: "data:image/svg+xml;utf8," + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32">' +
+    '<rect x="3" y="3" width="26" height="26" fill="white" fill-opacity="0.2" stroke="white" stroke-width="5"/></svg>'),
+};
+const ATTRIBUTION = "Pipelines: Global Energy Monitor (CC BY 4.0) · Refineries: Climate TRACE (CC BY 4.0) · " +
+  "Ports and traffic: IMF PortWatch · Trade: UN Comtrade · Borders: Natural Earth";
 
 type PipeProps = { id: string; name: string; capacity_bpd: number | null; countries: string[];
                    ports: string[]; accuracy: string | null; schematic: boolean; offshore: boolean };
@@ -48,8 +57,17 @@ const REPORTED: Record<Flow["reportedBy"], string> = {
   us_statistics: "US import statistics (EIA)",
 };
 
+// deck.gl layers belong to one Deck. The overlay builds a new Deck whenever it is re-added
+// (React Strict Mode, or the page coming back from hiding), so hand that Deck fresh copies.
 function DeckOverlay(props: MapboxOverlayProps) {
-  const overlay = useControl(() => new MapboxOverlay(props));
+  const latest = useRef(props);
+  useLayoutEffect(() => { latest.current = props; });
+  const overlay = useControl(() => new MapboxOverlay({ ...props, layers: [] }));
+  // Runs right after useControl adds the overlay (its effect is declared first), on every (re)add
+  useEffect(() => {
+    const p = latest.current;
+    overlay.setProps({ ...p, layers: (p.layers ?? []).map((l) => (l as Layer).clone({})) });
+  }, [overlay]);
   overlay.setProps(props);
   return null;
 }
@@ -68,20 +86,35 @@ type Props = {
   showPipelines: boolean;
   showChokepoints: boolean;
   ports: Port[] | null;                        // null = layer off
+  refineries: Refinery[] | null;               // null = layer off
 };
 
 type Hover = { x: number; y: number; chokepoint?: Chokepoint; flow?: Flow; country?: string;
-               pipe?: PipeProps; port?: Port };
+               pipe?: PipeProps; port?: Port; refinery?: Refinery };
 type CountryFeature = { properties: { iso3: string; name: string } };
 
 export default function OilMap(p: Props) {
   const [hover, setHover] = useState<Hover | null>(null);
+  // Next.js hides this page (React Activity) on navigating away, which destroys the map;
+  // a new key on return builds a fresh map instead of reattaching layers to the dead one.
+  const [mapKey, setMapKey] = useState(0);
+  useEffect(() => () => setMapKey((k) => k + 1), []);
+  // Centre the map on a newly selected country or chokepoint (zoom stays as it is)
+  const mapRef = useRef<MapRef>(null);
+  const cp = p.chokepoints.find((c) => c.id === p.selectedChokepoint);
+  const target: [number, number] | null = cp ? [cp.lon, cp.lat]
+    : p.selectedCountry ? ((countryPoints as Record<string, number[]>)[p.selectedCountry] as [number, number] | undefined) ?? null : null;
+  const [tLon, tLat] = target ?? [null, null];
+  useEffect(() => {
+    if (tLon != null && tLat != null) mapRef.current?.flyTo({ center: [tLon, tLat], duration: 800 });
+  }, [tLon, tLat]);
+  const [view, setView] = useState<Partial<ViewState>>({ longitude: 40, latitude: 22, zoom: 1.6 });  // kept for the rebuilt map
   const cpName = useMemo(
     () => Object.fromEntries(p.chokepoints.map((c) => [c.id, c.name])), [p.chokepoints]);
 
   const hoverPipe = hover?.pipe?.id ?? null;
   const hoverFlow = hover?.flow ?? null;
-  const layers = useMemo(() => {
+  const layers = (() => {
     const width = (f: Flow) => 1 + 11 * Math.sqrt(f.volumeMt / Math.max(p.maxVolume, 1));
     const alpha = 200;
     const pipeWidth = (f: Feature<Geometry, PipeProps>) => 1 + 3 * Math.sqrt((f.properties.capacity_bpd ?? 0) / 5e6);
@@ -162,6 +195,20 @@ export default function OilMap(p: Props) {
         onHover: (i: PickingInfo<Flow>) => setHover(i.object ? { x: i.x, y: i.y, flow: i.object } : null),
         updateTriggers: { getWidth: p.maxVolume },
       }),
+      new IconLayer<Refinery>({
+        id: "refineries",
+        data: p.refineries ?? [],
+        visible: p.refineries !== null,
+        getPosition: (d) => [d.lon, d.lat],
+        getIcon: () => SQUARE,
+        getSize: (d) => 5 + 6 * Math.sqrt((d.capacityBpd ?? 0) / 1e6),   // side length, px
+        sizeUnits: "pixels",
+        getColor: [...REFINERY_COLOR, 220],
+        pickable: true,
+        autoHighlight: true,
+        highlightColor: [255, 255, 255, 230],
+        onHover: (i: PickingInfo<Refinery>) => setHover(i.object ? { x: i.x, y: i.y, refinery: i.object } : null),
+      }),
       new ScatterplotLayer<Port>({
         id: "ports",
         data: p.ports ?? [],
@@ -198,12 +245,15 @@ export default function OilMap(p: Props) {
         updateTriggers: { getLineColor: p.selectedChokepoint, getLineWidth: p.selectedChokepoint },
       }),
     ];
-  }, [p, hoverPipe, hoverFlow]);
+  })();
 
   return (
     <div className="relative h-full w-full" onMouseLeave={() => setHover(null)}>
       <Map
-        initialViewState={{ longitude: 40, latitude: 22, zoom: 1.6 }}
+        ref={mapRef}
+        key={mapKey}
+        initialViewState={view}
+        onMoveEnd={(e) => setView(e.viewState)}
         mapStyle={STYLE}
         attributionControl={{ compact: true, customAttribution: ATTRIBUTION }}
         style={{ width: "100%", height: "100%" }}
@@ -235,6 +285,7 @@ export default function OilMap(p: Props) {
           {hover.flow && <FlowTip f={hover.flow} names={p.names} />}
           {hover.pipe && <PipeTip d={hover.pipe} names={p.names} />}
           {hover.port && <PortTip d={hover.port} names={p.names} cpName={cpName} />}
+          {hover.refinery && <RefineryTip d={hover.refinery} names={p.names} />}
         </div>
       )}
     </div>
@@ -298,6 +349,23 @@ function PipeTip({ d, names }: { d: PipeProps; names: Record<string, string> }) 
         ? <div className="text-zinc-500">Exact route unknown: dashed line joins its ends</div>
         : d.accuracy === "low" && <div className="text-zinc-500">Route drawn approximately (source: low accuracy)</div>}
       <div className="mt-1 text-zinc-500">Global Energy Monitor</div>
+    </>
+  );
+}
+
+function RefineryTip({ d, names }: { d: Refinery; names: Record<string, string> }) {
+  const cap = d.capacityBpd;
+  return (
+    <>
+      <div className="font-medium">{d.name}</div>
+      <div className="text-zinc-400">Refinery · {names[d.iso3] ?? d.iso3}</div>
+      <div className="text-zinc-300">
+        {cap ? `About ${cap >= 1e6 ? `${(cap / 1e6).toFixed(1)} million` : `${Math.round(cap / 1000)} thousand`} barrels a day`
+             : "Capacity not reported"}
+      </div>
+      {d.owners.length > 0 && <div className="text-zinc-400">Owner: {d.owners.slice(0, 2).join(", ")}{d.owners.length > 2 && " and others"}</div>}
+      {d.ports.length > 0 && <div className="text-zinc-400">Crude arrives through {d.ports.join(", ")}</div>}
+      <div className="mt-1 text-zinc-500">Capacity is an estimate, rated low confidence (Climate TRACE)</div>
     </>
   );
 }

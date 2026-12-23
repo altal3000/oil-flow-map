@@ -217,3 +217,125 @@ export async function getPorts(year: number): Promise<Port[]> {
     ORDER BY exportMt + importMt DESC
   `, { year });
 }
+
+// ── Market prices: daily closes from Yahoo Finance (load_market_indicators.py) ──
+// Brent and WTI front-month futures in $/barrel; FRO, DHT, INSW tanker shipping shares in $.
+export type MarketDay = {
+  date: string;
+  brent: number | null;
+  wti: number | null;
+  fro: number | null;
+  dht: number | null;
+  insw: number | null;
+};
+
+export async function getMarket(): Promise<MarketDay[]> {
+  "use cache";
+  cacheLife("hours");
+  const rows = await read<{ date: string; symbol: string; close: number }>(`
+    MATCH (m:MarketDay)
+    RETURN toString(m.date) AS date, m.symbol AS symbol, m.close AS close
+    ORDER BY date
+  `);
+  const key: Record<string, keyof Omit<MarketDay, "date">> =
+    { "BZ=F": "brent", "CL=F": "wti", FRO: "fro", DHT: "dht", INSW: "insw" };
+  const days = new Map<string, MarketDay>();
+  for (const r of rows) {
+    const k = key[r.symbol];
+    if (!k) continue;
+    const d = days.get(r.date) ?? { date: r.date, brent: null, wti: null, fro: null, dht: null, insw: null };
+    d[k] = r.close;
+    days.set(r.date, d);
+  }
+  return [...days.values()];
+}
+
+// ── Refineries (Climate TRACE, CC BY 4.0) and the ports that supply them ─────
+export type Refinery = {
+  id: string;
+  name: string;
+  iso3: string;
+  lon: number;
+  lat: number;
+  capacityBpd: number | null;     // Climate TRACE estimate; every value is rated "very low" confidence
+  owners: string[];
+  ports: string[];                // SUPPLIED_VIA: crude arrives through these ports
+};
+
+export async function getRefineries(): Promise<Refinery[]> {
+  "use cache";
+  cacheLife("hours");
+  return read<Refinery>(`
+    MATCH (r:Refinery)
+    OPTIONAL MATCH (r)-[:SUPPLIED_VIA]->(p:Port)
+    RETURN r.refinery_id AS id, r.name AS name, r.iso3 AS iso3, r.lon AS lon, r.lat AS lat,
+           r.capacity_bpd AS capacityBpd, coalesce(r.owners, []) AS owners,
+           collect(DISTINCT p.name) AS ports
+  `);
+}
+
+// ── One country over the years: oil balance (EIA) and crude trade (UN Comtrade) ──
+export type CountryYear = {
+  year: number;
+  productionMbd: number | null;    // petroleum and other liquids, million barrels a day (EIA)
+  productionMonths: number | null; // months averaged; under 12 = year so far
+  consumptionMbd: number | null;   // EIA publishes consumption yearly
+  exportsMt: number | null;        // crude exports, million tonnes
+  importsMt: number | null;        // crude imports, million tonnes
+};
+
+export async function getCountryHistory(iso3: string): Promise<CountryYear[]> {
+  "use cache";
+  cacheLife("hours");
+  const [balance, trade] = await Promise.all([
+    read<{ year: number; production: number | null; months: number | null; consumption: number | null }>(`
+      MATCH (:Country {iso3: $iso3})-[:OIL_BALANCE]->(y:OilYear)
+      RETURN y.year AS year, y.production_kbpd AS production, y.production_months AS months,
+             y.consumption_kbpd AS consumption
+    `, { iso3 }),
+    read<{ year: number; exportsT: number; importsT: number }>(`
+      MATCH (c:Country {iso3: $iso3})
+      MATCH (c)-[t:TRADES]-(:Country)
+      WITH t.year AS year, sum(CASE WHEN startNode(t) = c THEN t.volume_t ELSE 0 END) AS exportsT,
+                           sum(CASE WHEN endNode(t) = c THEN t.volume_t ELSE 0 END) AS importsT
+      RETURN year, exportsT, importsT
+    `, { iso3 }),
+  ]);
+  const years = new Map<number, CountryYear>();
+  const get = (year: number) => years.get(year) ?? years.set(year, {
+    year, productionMbd: null, productionMonths: null, consumptionMbd: null, exportsMt: null, importsMt: null,
+  }).get(year)!;
+  for (const b of balance) {
+    const y = get(b.year);
+    y.productionMbd = b.production != null ? b.production / 1000 : null;
+    y.productionMonths = b.months;
+    y.consumptionMbd = b.consumption != null ? b.consumption / 1000 : null;
+  }
+  for (const t of trade) {
+    const y = get(t.year);
+    y.exportsMt = t.exportsT / 1e6;
+    y.importsMt = t.importsT / 1e6;
+  }
+  return [...years.values()].sort((a, b) => a.year - b.year);
+}
+
+// ── EIA Short-Term Energy Outlook: monthly average spot prices, history + forecast ──
+export type OutlookMonth = { month: string; brent: number | null; wti: number | null; forecast: boolean };
+
+// Loaded by scripts/load_eia_forecast.py (daily run; EIA releases monthly)
+export async function getOutlook(): Promise<OutlookMonth[]> {
+  "use cache";
+  cacheLife("hours");
+  const rows = await read<{ month: string; series: "brent" | "wti"; price: number; forecast: boolean }>(`
+    MATCH (o:PriceOutlook) WHERE o.price IS NOT NULL
+    RETURN o.month AS month, o.series AS series, o.price AS price, o.forecast AS forecast
+    ORDER BY month
+  `);
+  const months = new Map<string, OutlookMonth>();
+  for (const r of rows) {
+    const m = months.get(r.month) ?? { month: r.month, brent: null, wti: null, forecast: r.forecast };
+    m[r.series] = r.price;
+    months.set(r.month, m);
+  }
+  return [...months.values()];
+}

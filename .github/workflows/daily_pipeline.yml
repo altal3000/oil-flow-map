@@ -18,6 +18,7 @@ env:
   NEO4J_URI:      ${{ secrets.NEO4J_URI }}
   NEO4J_USERNAME: ${{ secrets.NEO4J_USERNAME }}
   NEO4J_PASSWORD: ${{ secrets.NEO4J_PASSWORD }}
+  EIA_API_KEY:    ${{ secrets.EIA_API_KEY }}
 
 jobs:
   run-pipeline:
@@ -48,7 +49,10 @@ jobs:
       - name: Disruption signal
         if: ${{ !cancelled() }}
         run: python scripts/compute_disruption_signal.py
-      - name: Retrain Prophet forecast
+      - name: EIA price forecast (Short-Term Energy Outlook)
+        if: ${{ !cancelled() }}
+        run: python scripts/load_eia_forecast.py
+      - name: Retrain Prophet forecast   # Streamlit only; goes when Streamlit is retired
         if: ${{ !cancelled() }}
         run: python scripts/train_prophet.py
       - name: Update risk scores (news sentiment)

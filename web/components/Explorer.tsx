@@ -3,13 +3,16 @@
 import { useEffect, useMemo, useState } from "react";
 import OilMap from "@/components/OilMap";
 import ChokepointPanel from "@/components/ChokepointPanel";
+import CountryHistory from "@/components/CountryHistory";
+import LayerControl from "@/components/LayerControl";
+import TradeTable from "@/components/TradeTable";
 import { formatVolume } from "@/lib/format";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from "@/components/ui/combobox";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import type { Chokepoint, Country, Dependent, Flow, Port } from "@/lib/data";
+import type { Chokepoint, Country, CountryYear, Dependent, Flow, Port, Refinery } from "@/lib/data";
 
 type Direction = "both" | "exports" | "imports";
 const ALL = "all";
@@ -49,6 +52,26 @@ export default function Explorer(p: Props) {
 
   // Map layers, and the ports of the chosen year
   const [layersOn, setLayersOn] = useState<string[]>(["pipelines", "ports", "chokepoints"]);
+  // The selected country over the years (EIA balance, UN trade), fetched once per country
+  const [history, setHistory] = useState<Record<string, CountryYear[]>>({});
+  useEffect(() => {
+    if (country === ALL || history[country]) return;
+    let cancelled = false;
+    fetch(`/api/country?iso3=${country}`).then((r) => r.json())
+      .then((d: CountryYear[]) => { if (!cancelled) setHistory((h) => ({ ...h, [country]: d })); });
+    return () => { cancelled = true; };
+  }, [country, history]);
+
+  // Refineries: fetched once, the first time the layer is switched on
+  const [refineries, setRefineries] = useState<Refinery[] | null>(null);
+  const refineriesOn = layersOn.includes("refineries");
+  useEffect(() => {
+    if (!refineriesOn || refineries) return;
+    let cancelled = false;
+    fetch("/api/refineries").then((r) => r.json())
+      .then((d: Refinery[]) => { if (!cancelled) setRefineries(d); });
+    return () => { cancelled = true; };
+  }, [refineriesOn, refineries]);
   const [portsByYear, setPortsByYear] = useState<Record<number, Port[]>>({});
   const portsOn = layersOn.includes("ports");
   useEffect(() => {
@@ -108,11 +131,17 @@ export default function Explorer(p: Props) {
         showPipelines={layersOn.includes("pipelines")}
         showChokepoints={layersOn.includes("chokepoints")}
         ports={portsOn ? portsByYear[year] ?? [] : null}
+        refineries={refineriesOn ? refineries ?? [] : null}
         onEmptyClick={() => { setCountry(ALL); setChokepoint(ALL); }}
         onCountryClick={(iso3) => setCountry((c) => (c === iso3 || !names[iso3] ? ALL : iso3))}
       />
 
-      <aside className="absolute top-3 left-3 z-10 flex w-72 flex-col gap-3 rounded-lg border border-white/10 bg-zinc-950/90 p-4 text-sm shadow-xl backdrop-blur">
+      <LayerControl on={layersOn} onChange={(on) => {
+        setLayersOn(on);
+        if (!on.includes("chokepoints")) setChokepoint(ALL);   // hidden: nothing selected
+      }} />
+
+      <aside className="absolute top-3 left-3 z-10 flex max-h-[calc(100%-1.5rem)] w-72 flex-col gap-3 overflow-y-auto rounded-lg border border-white/10 bg-zinc-950/90 p-4 text-sm shadow-xl backdrop-blur">
         <div className="flex items-center justify-between gap-2">
           <Label>Year</Label>
           <Select items={Object.fromEntries(p.years.map((y) => [y, String(y)]))}
@@ -145,24 +174,11 @@ export default function Explorer(p: Props) {
           </ToggleGroup>
         </div>
 
-        <div className="flex flex-col gap-1.5">
-          <Label>Show</Label>
-          <ToggleGroup multiple value={layersOn} variant="outline" size="sm" className="w-full"
-                       onValueChange={(v) => {
-                         const on = v as string[];
-                         setLayersOn(on);
-                         if (!on.includes("chokepoints")) setChokepoint(ALL);   // hidden: nothing selected
-                       }}>
-            <ToggleGroupItem value="pipelines" className="flex-1">Pipelines</ToggleGroupItem>
-            <ToggleGroupItem value="ports" className="flex-1">Ports</ToggleGroupItem>
-            <ToggleGroupItem value="chokepoints" className="flex-1">Chokepoints</ToggleGroupItem>
-          </ToggleGroup>
-          {chokepoint !== ALL && (
-            <p className="text-xs text-zinc-500">
-              Violet: countries behind {selectedCp?.name}. Darker: no other way to the ocean.
-            </p>
-          )}
-        </div>
+        {chokepoint !== ALL && (
+          <p className="text-xs text-zinc-500">
+            Violet: countries behind {selectedCp?.name}. Darker: no other way to the ocean.
+          </p>
+        )}
 
         <div className="flex flex-col gap-2">
           <div className="flex justify-between">
@@ -179,6 +195,18 @@ export default function Explorer(p: Props) {
             {totalMt > 0 && <> — {shownMt / totalMt < 0.01 ? "under 1" : Math.round((100 * shownMt) / totalMt)}% of world crude trade in {year}</>}
           </>}
         </p>
+
+        {!loading && (
+          <TradeTable flows={active ? all.filter((f) => f.volumeMt >= minMt) : all}
+                      allFlows={all} country={active ? country : null} names={names} year={year}
+                      onPick={(iso3) => setCountry(iso3)} />
+        )}
+
+        {active && (
+          <div className="border-t border-white/10 pt-3">
+            <CountryHistory name={names[country] ?? country} years={history[country] ?? null} />
+          </div>
+        )}
       </aside>
 
       {selectedCp && (
