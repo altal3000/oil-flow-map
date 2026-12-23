@@ -35,7 +35,7 @@ function bands(t: Traffic) {
 
 export default function ChokepointPanel({ chokepoint: c, all, dependents, year, onClose }: Props) {
   const [traffic, setTraffic] = useState<{ id: string; data: Traffic } | null>(null);
-  const { off, touch } = useTouchRelease();
+  const { off, pin, touch } = useTouchRelease();
   useEffect(() => {
     let cancelled = false;
     fetch(`/data/traffic/${c.id}.json`)
@@ -90,7 +90,7 @@ export default function ChokepointPanel({ chokepoint: c, all, dependents, year, 
                        minTickGap={30} tick={{ fill: "#a1a1aa", fontSize: 11 }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fill: "#a1a1aa", fontSize: 11 }} axisLine={false} tickLine={false} width={44}
                        tickFormatter={(v: number) => (v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v))} />
-                <Tooltip active={off ? false : undefined}
+                <Tooltip active={off ? false : undefined} position={pin}
                   cursor={{ stroke: "#71717a" }}
                   contentStyle={{ background: "#18181b", border: "1px solid #3f3f46", fontSize: 12 }}
                      labelStyle={{ color: "#e4e4e7" }} itemStyle={{ color: "#e4e4e7" }}

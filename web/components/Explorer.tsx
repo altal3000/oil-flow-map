@@ -1,7 +1,7 @@
 "use client";
 
 import { Search } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import OilMap from "@/components/OilMap";
 import ChokepointPanel from "@/components/ChokepointPanel";
 import CountryPanel from "@/components/CountryPanel";
@@ -58,7 +58,9 @@ export default function Explorer(p: Props) {
   const [showAll, setShowAll] = useState(0);
   // Phones: the panel is a drawer, half or full height; a new selection opens it at half
   const [drawer, setDrawer] = useState<{ key: string; size: Drawer }>({ key: "", size: "half" });
-  const [dragY, setDragY] = useState<number | null>(null);
+  // A drag on the handle: where it started, the drawer's height then, and its height now (follows the finger)
+  const [drag, setDrag] = useState<{ y: number; h: number; now: number } | null>(null);
+  const asideRef = useRef<HTMLElement>(null);
   const narrow = useNarrow();
   const [zoomOut, setZoomOut] = useState(0);       // bumped by a panel's close button: back to the world view
   const [layersOn, setLayersOn] = useState<string[]>(["pipelines", "ports", "chokepoints"]);
@@ -122,13 +124,21 @@ export default function Explorer(p: Props) {
   const selectedCp = p.chokepoints.find((c) => c.id === chokepoint);
   const selKey = `${country}|${chokepoint}|${port?.id ?? ""}`;
   const size = drawer.key === selKey ? drawer.size : "half";
-  // Swipe up for the full drawer; swipe down closes it, as a tap on the sea does; a tap goes half <-> full
+  // The drawer follows the finger. Let go: up = full; down = half from full, or closed (as a tap on the sea does); a tap goes half <-> full
+  const moveDrag = (y: number) => {
+    if (!drag) return;
+    const max = (asideRef.current?.parentElement?.clientHeight ?? 800) - 12;
+    setDrag({ ...drag, now: Math.min(max, Math.max(0, drag.h - (y - drag.y))) });
+  };
   const endDrag = (y: number) => {
-    if (dragY == null) return;
-    const d = y - dragY;
-    setDragY(null);
-    if (d > 10) { setCountry(ALL); setChokepoint(ALL); setPort(null); setZoomOut((n) => n + 1); return; }
-    setDrawer({ key: selKey, size: d < -10 ? "full" : size === "full" ? "half" : "full" });
+    if (!drag) return;
+    const d = y - drag.y;
+    const box = asideRef.current?.parentElement?.clientHeight ?? 800;
+    setDrag(null);
+    if (Math.abs(d) <= 10) { setDrawer({ key: selKey, size: size === "full" ? "half" : "full" }); return; }
+    if (d < 0) { setDrawer({ key: selKey, size: "full" }); return; }
+    if (size === "full" && drag.h - d > box * 0.3) { setDrawer({ key: selKey, size: "half" }); return; }
+    setCountry(ALL); setChokepoint(ALL); setPort(null); setZoomOut((n) => n + 1);
   };
 
   return (
@@ -177,13 +187,19 @@ export default function Explorer(p: Props) {
       }} />
 
       {/* One column: search on top, then whatever is selected; wider while a profile is open */}
-      <aside className={`absolute top-3 left-3 z-10 flex max-h-[calc(100%-1.5rem)] flex-col gap-3 text-sm transition-[width,max-height] duration-200 ${country !== ALL || selectedCp || port
+      <aside ref={asideRef} style={drag ? { height: drag.now, maxHeight: "none", transition: "none" } : undefined}
+             className={`absolute top-3 left-3 z-10 flex max-h-[calc(100%-1.5rem)] flex-col gap-3 text-sm transition-[width,max-height] duration-200 ${country !== ALL || selectedCp || port
         ? `w-96 overflow-y-auto rounded-lg border border-white/10 bg-zinc-950/90 p-4 shadow-xl backdrop-blur max-md:inset-x-0 max-md:top-auto max-md:bottom-0 max-md:w-auto max-md:rounded-b-none max-md:border-x-0 max-md:border-b-0 max-md:pt-0 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] ${DRAWER_CLASS[size]}`   // phones: a drawer at the bottom
         : "w-56 max-md:w-44"}`}>   {/* nothing open: just the search field on the map */}
         {(country !== ALL || selectedCp || port) && (
           <button aria-label={size === "full" ? "Shrink the panel" : "Enlarge the panel"}
-                  onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setDragY(e.clientY); }} onPointerUp={(e) => endDrag(e.clientY)}
-                  onPointerCancel={() => setDragY(null)}
+                  onPointerDown={(e) => {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    const h = asideRef.current?.offsetHeight ?? 0;
+                    setDrag({ y: e.clientY, h, now: h });
+                  }}
+                  onPointerMove={(e) => moveDrag(e.clientY)} onPointerUp={(e) => endDrag(e.clientY)}
+                  onPointerCancel={() => setDrag(null)}
                   className="sticky top-0 z-10 -mx-4 -mb-1 flex shrink-0 touch-none justify-center bg-zinc-950 pt-2 pb-3 md:hidden">
             <span className="h-1 w-10 rounded-full bg-zinc-500" />
           </button>

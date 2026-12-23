@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { MarketDay, OutlookMonth } from "@/lib/data";
+import { PIN } from "@/lib/useTouchRelease";
 
 // Validated categorical slots (dark surface): blue, orange, aqua
 const BLUE = "#338ced", ORANGE = "#e76624", AQUA = "#00a888";
@@ -33,6 +34,7 @@ type Row = MarketDay & { spread: number | null; froI: number | null; dhtI: numbe
 export default function PricesView({ days, outlook }: { days: MarketDay[]; outlook: OutlookMonth[] }) {
   const [range, setRange] = useState<RangeId>("1y");
   const [tipOff, setTipOff] = useState(false);
+  const [pin, setPin] = useState<typeof PIN>();   // touched: tooltips sit at the top of the chart, clear of the finger
 
   const rows: Row[] = useMemo(() => {
     const r = RANGES.find((x) => x.id === range)!;
@@ -62,7 +64,7 @@ export default function PricesView({ days, outlook }: { days: MarketDay[]; outlo
   return (
     // Touch: lifting the finger hides the tooltip and its line (a mouse leaving the chart does that already)
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-3 pb-6 md:px-5"
-         onTouchStart={() => setTipOff(false)} onTouchEnd={() => setTipOff(true)}>
+         onTouchStart={() => { setTipOff(false); setPin(PIN); }} onTouchEnd={() => setTipOff(true)}>
       {/* The period stays in view under the site header while the charts scroll */}
       <div className="sticky top-[45px] z-10 -mx-3 flex flex-wrap items-center justify-between gap-3 bg-zinc-950 px-3 py-3 md:-mx-5 md:px-5">
         <p className="text-sm text-zinc-400">Last close {day(last.date)}</p>
@@ -84,7 +86,7 @@ export default function PricesView({ days, outlook }: { days: MarketDay[]; outlo
           <CartesianGrid vertical={false} stroke={GRID} />
           <XAxis dataKey="date" tickFormatter={month} minTickGap={40} tick={AXIS} axisLine={false} tickLine={false} />
           <YAxis domain={["auto", "auto"]} tickFormatter={(v: number) => `$${v}`} tick={AXIS} axisLine={false} tickLine={false} width={44} />
-          <Tooltip active={tipOff ? false : undefined} contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} labelFormatter={(l) => day(String(l))} formatter={(v) => usd(Number(v))} />
+          <Tooltip active={tipOff ? false : undefined} position={pin} contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} labelFormatter={(l) => day(String(l))} formatter={(v) => usd(Number(v))} />
           <Legend wrapperStyle={{ fontSize: 12 }} />
           <Line dataKey="brent" name="Brent" stroke={BLUE} strokeWidth={2} dot={false} activeDot={tipOff ? false : undefined} connectNulls animationDuration={ANIM} />
           <Line dataKey="wti" name="WTI" stroke={ORANGE} strokeWidth={2} dot={false} activeDot={tipOff ? false : undefined} connectNulls animationDuration={ANIM} />
@@ -103,7 +105,7 @@ export default function PricesView({ days, outlook }: { days: MarketDay[]; outlo
           <XAxis dataKey="date" tickFormatter={month} minTickGap={40} tick={AXIS} axisLine={false} tickLine={false} />
           <YAxis domain={["auto", "auto"]} tickFormatter={(v: number) => `$${v}`} tick={AXIS} axisLine={false} tickLine={false} width={44} />
           <ReferenceLine y={0} stroke={GUIDE} />
-          <Tooltip active={tipOff ? false : undefined} contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} labelFormatter={(l) => day(String(l))} formatter={(v) => usd(Number(v))} />
+          <Tooltip active={tipOff ? false : undefined} position={pin} contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} labelFormatter={(l) => day(String(l))} formatter={(v) => usd(Number(v))} />
           <Line dataKey="spread" name="Brent minus WTI" stroke={BLUE} strokeWidth={2} dot={false} activeDot={tipOff ? false : undefined} connectNulls animationDuration={ANIM} />
         </LineChart>
       </Panel>
@@ -115,7 +117,7 @@ export default function PricesView({ days, outlook }: { days: MarketDay[]; outlo
           <XAxis dataKey="date" tickFormatter={month} minTickGap={40} tick={AXIS} axisLine={false} tickLine={false} />
           <YAxis domain={["auto", "auto"]} tick={AXIS} axisLine={false} tickLine={false} width={44} />
           <ReferenceLine y={100} stroke={GUIDE} />
-          <Tooltip active={tipOff ? false : undefined} contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} labelFormatter={(l) => day(String(l))} formatter={(v) => Number(v).toFixed(0)} />
+          <Tooltip active={tipOff ? false : undefined} position={pin} contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} labelFormatter={(l) => day(String(l))} formatter={(v) => Number(v).toFixed(0)} />
           <Legend wrapperStyle={{ fontSize: 12 }} />
           <Line dataKey="froI" name="Frontline (FRO)" stroke={BLUE} strokeWidth={2} dot={false} activeDot={tipOff ? false : undefined} connectNulls animationDuration={ANIM} />
           <Line dataKey="dhtI" name="DHT Holdings (DHT)" stroke={ORANGE} strokeWidth={2} dot={false} activeDot={tipOff ? false : undefined} connectNulls animationDuration={ANIM} />
@@ -125,7 +127,7 @@ export default function PricesView({ days, outlook }: { days: MarketDay[]; outlo
         </div>
       </section>
 
-      <Outlook months={outlook} tipOff={tipOff} />
+      <Outlook months={outlook} tipOff={tipOff} pin={pin} />
     </div>
   );
 }
@@ -164,7 +166,7 @@ function Panel({ title, note, tall, children }: {
 }
 
 // EIA monthly averages: solid = history, dashed = forecast; the last history month starts the dashes
-function Outlook({ months, tipOff }: { months: OutlookMonth[]; tipOff: boolean }) {
+function Outlook({ months, tipOff, pin }: { months: OutlookMonth[]; tipOff: boolean; pin?: typeof PIN }) {
   const shown = months.filter((m) => m.month >= "2025-01");
   const lastHist = shown.filter((m) => !m.forecast).at(-1)?.month;
   const data = shown.map((m) => ({
@@ -185,7 +187,7 @@ function Outlook({ months, tipOff }: { months: OutlookMonth[]; tipOff: boolean }
         <XAxis dataKey="month" tickFormatter={mon} minTickGap={30} tick={AXIS} axisLine={false} tickLine={false} />
         <YAxis domain={["auto", "auto"]} tickFormatter={(v: number) => `$${v}`} tick={AXIS} axisLine={false} tickLine={false} width={44} />
         {lastHist && <ReferenceLine x={lastHist} stroke={GUIDE} strokeDasharray="2 2" />}
-        <Tooltip active={tipOff ? false : undefined} contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} labelFormatter={(l) => label(String(l))}
+        <Tooltip active={tipOff ? false : undefined} position={pin} contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} labelFormatter={(l) => label(String(l))}
                  formatter={(v, n) => [usd(Number(v)), String(n)]} />
         <Legend wrapperStyle={{ fontSize: 12 }} />
         <Line dataKey="brentH" name="Brent" stroke={BLUE} strokeWidth={2} dot={false} activeDot={tipOff ? false : undefined} animationDuration={ANIM} />

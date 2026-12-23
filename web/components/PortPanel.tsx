@@ -57,7 +57,7 @@ const mt = (v: number) => (v >= 10 ? v.toFixed(0) : v >= 1 ? v.toFixed(1) : v.to
 
 export default function PortPanel({ port, countryName, chokepointName, onCountry, onChokepoint, onClose }: Props) {
   const [detail, setDetail] = useState<{ id: string; data: PortDetail } | null>(null);
-  const { off, touch } = useTouchRelease();
+  const { off, pin, touch } = useTouchRelease();
   useEffect(() => {
     let cancelled = false;
     fetch(`/data/port/${encodeURIComponent(port.id)}.json`).then((r) => r.json())
@@ -129,7 +129,7 @@ export default function PortPanel({ port, countryName, chokepointName, onCountry
                        tick={{ fill: "#a1a1aa", fontSize: 11 }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fill: "#a1a1aa", fontSize: 11 }} axisLine={false} tickLine={false} width={44}
                        tickFormatter={(v: number) => mt(v)} />
-                <Tooltip active={off ? false : undefined} cursor={{ stroke: "#71717a" }}
+                <Tooltip active={off ? false : undefined} position={pin} cursor={{ stroke: "#71717a" }}
                          contentStyle={{ background: "#18181b", border: "1px solid #3f3f46", fontSize: 12 }}
                          labelStyle={{ color: "#e4e4e7" }} itemStyle={{ color: "#e4e4e7" }}
                          labelFormatter={(m) => monthName(String(m))}
