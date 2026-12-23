@@ -223,6 +223,11 @@ export default function OilMap(p: Props) {
       map.on("data", fold);                            // it opens them as the credits arrive with the data
       map.once("idle", () => { fold(); map.off("data", fold); map.getContainer().classList.add("credits-ready"); });
       map.on("resize", fold);
+      // Opened credits close on a press anywhere else
+      document.addEventListener("pointerdown", (e) => {
+        const attrib = map.getContainer().querySelector(".maplibregl-compact-show");
+        if (attrib && !attrib.contains(e.target as Node)) fold();
+      });
     };
     const show = () => { drawn = true; setReady(true); };
     if (map.isStyleLoaded()) setup(); else map.once("load", setup);
