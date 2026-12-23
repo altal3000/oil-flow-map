@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import OilMap from "@/components/OilMap";
 import ChokepointPanel from "@/components/ChokepointPanel";
 import CountryPanel from "@/components/CountryPanel";
+import PortPanel from "@/components/PortPanel";
 import LayerControl from "@/components/LayerControl";
 import { ONE_CARGO_MT, rank, type Side } from "@/components/TradeTable";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -39,8 +40,11 @@ export default function Explorer(p: Props) {
   // One selection at a time: a country (profile panel) or a chokepoint (traffic panel)
   const [country, setCountry] = useState<string>(ALL);
   const [chokepoint, setChokepoint] = useState<string>(ALL);
-  const selectCountry = (iso3: string) => { setCountry(iso3); setChokepoint(ALL); };
-  const selectChokepoint = (id: string) => { setChokepoint(id); setCountry(ALL); };
+  // …or a port (tanker panel)
+  const [port, setPort] = useState<Port | null>(null);
+  const selectCountry = (iso3: string) => { setCountry(iso3); setChokepoint(ALL); setPort(null); };
+  const selectChokepoint = (id: string) => { setChokepoint(id); setCountry(ALL); setPort(null); };
+  const selectPort = (pt: Port) => { setPort(pt); setCountry(ALL); setChokepoint(ALL); };
   const [showAll, setShowAll] = useState(0);
   const [zoomOut, setZoomOut] = useState(0);       // bumped by a panel's close button: back to the world view
   const [layersOn, setLayersOn] = useState<string[]>(["pipelines", "ports", "chokepoints"]);
@@ -112,16 +116,18 @@ export default function Explorer(p: Props) {
         names={names}
         selectedChokepoint={chokepoint === ALL ? null : chokepoint}
         selectedCountry={country === ALL ? null : country}
+        selectedPort={port}
+        onPortClick={(pt) => (pt.id === port?.id ? setPort(null) : selectPort(pt))}
         onChokepointClick={(id) => (id === chokepoint ? setChokepoint(ALL) : selectChokepoint(id))}
         showPipelines={layersOn.includes("pipelines")}
         showChokepoints={layersOn.includes("chokepoints")}
         ports={layersOn.includes("ports") ? ports ?? [] : null}
         refineries={layersOn.includes("refineries") ? refineries ?? [] : null}
-        onEmptyClick={() => { setCountry(ALL); setChokepoint(ALL); }}
+        onEmptyClick={() => { setCountry(ALL); setChokepoint(ALL); setPort(null); }}
         onCountryClick={(iso3) => (iso3 === country || !names[iso3] ? setCountry(ALL) : selectCountry(iso3))}
       />
 
-      {worldOn && country === ALL && chokepoint === ALL && (
+      {worldOn && country === ALL && chokepoint === ALL && !port && (
         <div className="absolute bottom-8 left-1/2 z-10 flex -translate-x-1/2 items-center gap-3 rounded-lg border border-white/10 bg-zinc-950/90 px-3 py-2 text-xs text-zinc-300 shadow-xl backdrop-blur">
           <span>World crude trade, {year}</span>
           <span className="flex items-center gap-1 text-zinc-500">
@@ -144,7 +150,7 @@ export default function Explorer(p: Props) {
       }} />
 
       {/* One column: search on top, then whatever is selected; wider while a profile is open */}
-      <aside className={`absolute top-3 left-3 z-10 flex max-h-[calc(100%-1.5rem)] flex-col gap-3 overflow-y-auto rounded-lg border border-white/10 bg-zinc-950/90 p-4 text-sm shadow-xl backdrop-blur transition-[width] duration-200 ${country !== ALL || selectedCp ? "w-96" : "w-56"}`}>
+      <aside className={`absolute top-3 left-3 z-10 flex max-h-[calc(100%-1.5rem)] flex-col gap-3 overflow-y-auto rounded-lg border border-white/10 bg-zinc-950/90 p-4 text-sm shadow-xl backdrop-blur transition-[width] duration-200 ${country !== ALL || selectedCp || port ? "w-96" : "w-56"}`}>
         <div className="flex items-center justify-between gap-2">
           <Label>Year</Label>
           <Select items={Object.fromEntries(p.years.map((y) => [y, String(y)]))}
@@ -156,7 +162,7 @@ export default function Explorer(p: Props) {
           </Select>
         </div>
 
-        {country === ALL && (
+        {country === ALL && !port && (
           <Combobox items={countryIds} value={country === ALL ? null : country}
                     itemToStringLabel={(iso3: string) => names[iso3] ?? iso3}
                     onValueChange={(v) => (v ? selectCountry(v) : setCountry(ALL))}>
@@ -182,6 +188,13 @@ export default function Explorer(p: Props) {
                         side={side} onSide={(s) => setSidePick({ country, side: s })}
                         onPick={selectCountry} onClose={() => { setCountry(ALL); setZoomOut((n) => n + 1); }}
                         onShowAll={() => setShowAll((n) => n + 1)} />
+        )}
+        {port && (
+          <PortPanel port={port} countryName={names[port.iso3] ?? port.iso3}
+                     chokepointName={p.chokepoints.find((c) => c.id === port.chokepoint)?.name ?? null}
+                     onCountry={() => selectCountry(port.iso3)}
+                     onChokepoint={() => port.chokepoint && selectChokepoint(port.chokepoint)}
+                     onClose={() => { setPort(null); setZoomOut((n) => n + 1); }} />
         )}
         {selectedCp && (
           <ChokepointPanel chokepoint={selectedCp} dependents={dependents} year={year}

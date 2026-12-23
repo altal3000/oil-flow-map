@@ -52,6 +52,7 @@ const PIPES_URL = "/geo/pipelines.geojson";
 const WORLD = { longitude: 40, latitude: 22, zoom: 1.6 };   // the starting view
 const COUNTRY_ZOOM = 4;       // standard zoom for a selected country (lower if it does not fit)
 const CHOKEPOINT_ZOOM = 5;
+const PORT_ZOOM = 6;
 const HIT_PAD = 16;     // px added around thin lines so they are easy to hover
 
 // deck.gl layers belong to one Deck. The overlay builds a new Deck whenever it is re-added
@@ -81,6 +82,8 @@ type Props = {
   zoomOut: number;                             // bumped when a panel is closed: back to the world view                     // bumped by "Show all partners": zoom out to every partner
   selectedChokepoint: string | null;
   selectedCountry: string | null;
+  selectedPort: Port | null;
+  onPortClick: (port: Port) => void;
   shading: Record<string, "only" | "partly"> | null;   // chokepoint view: countries behind it
   onChokepointClick: (id: string) => void;
   onCountryClick: (iso3: string) => void;
@@ -109,6 +112,7 @@ export default function OilMap(p: Props) {
   }, []);
   const cp = p.chokepoints.find((c) => c.id === p.selectedChokepoint);
   const cpLon = cp?.lon, cpLat = cp?.lat;
+  const portLon = p.selectedPort?.lon, portLat = p.selectedPort?.lat;
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -118,7 +122,9 @@ export default function OilMap(p: Props) {
                   left: Math.min(420, w * 0.4), right: Math.min(60, w * 0.08) };   // panel column on the left
     // Same framing from any position: a standard zoom, centred in the map area beside the panel.
     // A country too big for that zoom is zoomed out just enough to fit.
-    if (cpLon != null && cpLat != null) {
+    if (portLon != null && portLat != null) {
+      map.flyTo({ center: [portLon, portLat], zoom: PORT_ZOOM, padding: pad, duration: 900 });
+    } else if (cpLon != null && cpLat != null) {
       map.flyTo({ center: [cpLon, cpLat], zoom: CHOKEPOINT_ZOOM, padding: pad, duration: 900 });
     } else if (p.selectedCountry && bounds?.[p.selectedCountry]) {
       const [w0, s0, e0, n0] = bounds[p.selectedCountry];
@@ -128,7 +134,7 @@ export default function OilMap(p: Props) {
       const pt = (countryPoints as Record<string, number[]>)[p.selectedCountry];
       if (pt) map.flyTo({ center: [pt[0], pt[1]], zoom: COUNTRY_ZOOM, padding: pad, duration: 900 });
     }
-  }, [cpLon, cpLat, p.selectedCountry, bounds]);
+  }, [portLon, portLat, cpLon, cpLat, p.selectedCountry, bounds]);
 
   // A panel closed: back to the starting world view, as a click on the sea does
   useEffect(() => {
@@ -241,9 +247,11 @@ export default function OilMap(p: Props) {
         getPosition: (d) => [d.lon, d.lat],
         getRadius: (d) => 1.5 + 0.5 * Math.sqrt(d.exportMt + d.importMt),
         radiusUnits: "pixels",
-        getFillColor: [...PORT_COLOR, 110],
-        getLineColor: [24, 24, 27, 255],
-        getLineWidth: 1,
+        getFillColor: (d) => [...PORT_COLOR, d.id === p.selectedPort?.id ? 255 : 110],
+        getLineColor: (d) => (d.id === p.selectedPort?.id ? [255, 255, 255, 255] : [24, 24, 27, 255]),
+        getLineWidth: (d) => (d.id === p.selectedPort?.id ? 2 : 1),
+        onClick: (i: PickingInfo<Port>) => { if (i.object) p.onPortClick(i.object); },
+        updateTriggers: { getFillColor: p.selectedPort?.id, getLineColor: p.selectedPort?.id, getLineWidth: p.selectedPort?.id },
         lineWidthUnits: "pixels",
         stroked: true,
         pickable: true,

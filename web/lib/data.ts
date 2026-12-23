@@ -362,3 +362,29 @@ export async function getTradeTotals(): Promise<TradeTotals> {
   });
   return out;
 }
+
+// ── One port: weekly tanker cargo since 2019 (PortWatch) and what it connects to ──
+export type PortDetail = {
+  weeks: { week: string; loadedKt: number; unloadedKt: number }[];   // thousand tonnes, crude and products
+  refineries: { name: string; capacityBpd: number | null }[];        // refineries it supplies
+};
+
+export async function getPortDetail(id: string): Promise<PortDetail> {
+  "use cache";
+  cacheLife("hours");
+  const [years, refineries] = await Promise.all([
+    read<{ weeks: string[]; loaded: number[]; unloaded: number[] }>(`
+      MATCH (:Port {portid: $id})-[:YEARLY]->(y:PortYear) WHERE y.year >= 2019
+      RETURN [w IN y.week_starts | toString(w)] AS weeks, y.export_tanker_t AS loaded, y.import_tanker_t AS unloaded
+      ORDER BY y.year
+    `, { id }),
+    read<{ name: string; capacityBpd: number | null }>(`
+      MATCH (:Port {portid: $id})<-[:SUPPLIED_VIA]-(r:Refinery)
+      RETURN r.name AS name, r.capacity_bpd AS capacityBpd ORDER BY capacityBpd DESC
+    `, { id }),
+  ]);
+  const weeks = years.flatMap((y) => y.weeks.map((week, i) => ({
+    week, loadedKt: (y.loaded[i] ?? 0) / 1000, unloadedKt: (y.unloaded[i] ?? 0) / 1000,
+  })));
+  return { weeks, refineries };
+}
