@@ -57,7 +57,7 @@ export default function ChokepointPanel({ chokepoint: c, all, dependents, year, 
           {c.status && (
             <p className="text-xs text-zinc-400">
               <span className="mr-1 inline-block size-2 rounded-full" style={{ background: STATUS_HEX[c.status] }} />
-              {STATUS_TEXT[c.status]} today<AboutLink section="chokepoints" />
+              {STATUS_TEXT[c.status]} today<AboutLink section="signals" />
             </p>
           )}
         </div>

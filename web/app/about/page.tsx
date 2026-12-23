@@ -39,12 +39,65 @@ export default function About() {
             listed below.
           </p>
           <nav className="flex flex-wrap gap-x-4 gap-y-1 text-zinc-400">
-            {[["trade", "Trade"], ["production", "Production"], ["chokepoints", "Chokepoints"], ["ports", "Ports"],
+            {[["signals", "Signals"], ["trade", "Trade"], ["production", "Production"], ["chokepoints", "Chokepoints"], ["ports", "Ports"],
               ["pipelines", "Pipelines"], ["refineries", "Refineries"], ["prices", "Prices"]].map(([id, label]) => (
               <a key={id} href={`#${id}`} className="hover:text-zinc-100">{label}</a>
             ))}
           </nav>
         </div>
+
+        <Section id="signals" title="Signals">
+          <p>
+            The two measures behind the chokepoint circles are this project&apos;s own. They are built from the data
+            below and tested against past events.
+          </p>
+          <p>
+            <span className="text-zinc-100">Vulnerability index</span> (circle size, 0–100): how serious a disruption
+            at the strait would be. 80% is how much tanker cargo normally passes, compared with the busiest strait,
+            using the median of the last 52 normal weeks so a closure does not lower it. 20% is the political
+            stability of the countries around it
+            (<A href="https://www.worldbank.org/en/publication/worldwide-governance-indicators">World Bank</A>).
+          </p>
+          <p>
+            <span className="text-zinc-100">Disruption signal</span> (circle colour, daily): whether something is
+            happening now. It combines four parts, each compared with the strait&apos;s own history: tanker traffic
+            against the same weeks of earlier normal years, the share of the world&apos;s conflict news located near
+            the strait (<A href="https://www.gdeltproject.org">GDELT</A>), how hostile that news is, and stress in
+            tanker shares and the Brent–WTI spread. Traffic at 75% of normal or less is elevated, 50% or less is
+            disrupted; a strong rise in hostile news can raise it to elevated before traffic falls. Each day uses
+            only data that was public that day.
+          </p>
+          <div>
+            <p className="text-xs font-medium uppercase tracking-wide text-dim">Tested on past events</p>
+            <ul className="mt-1 list-disc space-y-1 pl-5 text-zinc-400">
+              <li>Iran war, at Hormuz (US and Israeli strikes on Iran from 28 February 2026): elevated on 18 February,
+                  from the news; disrupted on 10 March, when traffic fell.</li>
+              <li>Red Sea attacks (from 19 November 2023): elevated on 4 December at Bab el-Mandeb and 17 December at
+                  Suez; disrupted at Bab el-Mandeb on 30 January 2024.</li>
+              <li>Panama Canal drought (restrictions from mid-2023): elevated only on 27 October 2023, as traffic fell
+                  slowly.</li>
+              <li>Calm period, March 2024 to January 2026: elevated on 5% of days or fewer at most straits. The Danish
+                  Straits were elevated on 22% of days, as Baltic cargo fell; the Red Sea and Suez stayed flagged
+                  throughout, as the crisis there continued.</li>
+            </ul>
+          </div>
+          <div>
+            <p className="text-xs font-medium uppercase tracking-wide text-dim">Forecast test</p>
+            <p className="mt-1 text-zinc-400">
+              The first version forecast Brent with a Prophet model. Tested on 8 four-month forecasts from December
+              2024 to December 2026, it was off by $11.42 a barrel on average, against $9.94 for simply repeating
+              the last price, so the Prices tab now shows the EIA forecast instead.{" "}
+              <A href="https://github.com/altal3000/oil-flow-map/blob/main/docs/forecast_test.md">Full test</A>
+            </p>
+          </div>
+          <Limits>
+            <li>The weights and thresholds were set by hand and checked on these few events, not fitted
+                statistically.</li>
+            <li>For the Bosphorus the news part is off: its area covers Istanbul, so it counts city news.</li>
+            <li>The news source was down from 14 to 22 June 2025, during the Israel–Iran war, so that event cannot be
+                tested.</li>
+          </Limits>
+        </Section>
 
         <Section id="trade" title="Crude trade between countries">
           <p>
@@ -86,16 +139,7 @@ export default function About() {
             signals.
           </p>
           <p>
-            <span className="text-zinc-100">Status today</span> (the circle&apos;s colour) compares the latest
-            week&apos;s traffic with the same weeks in earlier normal years. Down to 75% or less is elevated, 50% or
-            less is disrupted. A jump in conflict news near the strait
-            (<A href="https://www.gdeltproject.org">GDELT</A>) or stress in tanker shares can also raise it to
-            elevated.
-          </p>
-          <p>
-            <span className="text-zinc-100">Vulnerability</span> (the circle&apos;s size): 80% how much tanker
-            cargo normally passes, against the busiest strait; 20% the political stability of the countries around
-            it (<A href="https://www.worldbank.org/en/publication/worldwide-governance-indicators">World Bank</A>).
+            Their status and vulnerability are explained under <a href="#signals" className="underline underline-offset-2 hover:text-zinc-100">Signals</a>.
           </p>
           <p>
             <span className="text-zinc-100">Countries behind it</span> are those whose sea ports reach the ocean
