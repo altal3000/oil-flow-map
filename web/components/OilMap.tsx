@@ -69,10 +69,11 @@ const HIT_PAD = 16;     // px added around thin lines so they are easy to hover
 // deck.gl layers belong to one Deck. The overlay builds a new Deck whenever it is re-added
 // (React Strict Mode, or the page coming back from hiding), so hand that Deck fresh copies.
 // onDrawn: after the overlay is (re)added, its first frame with every layer loaded
-function DeckOverlay({ onDrawn, ...props }: MapboxOverlayProps & { onDrawn?: () => void }) {
+function DeckOverlay({ onDrawn, onReady, ...props }: MapboxOverlayProps & { onDrawn?: () => void; onReady?: (o: MapboxOverlay) => void }) {
   const latest = useRef({ props, onDrawn });
   useLayoutEffect(() => { latest.current = { props, onDrawn }; });
   const overlay = useControl(() => new MapboxOverlay({ ...props, layers: [] }));
+  useEffect(() => { onReady?.(overlay); }, [overlay, onReady]);
   // Runs right after useControl adds the overlay (its effect is declared first), on every (re)add
   useEffect(() => {
     const p = latest.current.props;
@@ -149,6 +150,18 @@ export default function OilMap(p: Props) {
   useEffect(() => () => setMapKey((k) => k + 1), []);
   // Zoom to a newly selected country (its main landmass) or chokepoint
   const mapRef = useRef<MapRef>(null);
+  const [deck, setDeck] = useState<MapboxOverlay | null>(null);
+  // Phones: a finger is wide and ports are small, so a tap on land or sea first looks for a port,
+  // chokepoint or refinery nearby, then a pipeline; only then does it count as a tap on the country or the sea
+  const tapNear = (x: number, y: number) => {
+    if (canHover) return false;
+    const near = deck?.pickObject({ x, y, radius: 18, layerIds: ["chokepoints", "ports", "refineries"] })
+      ?? deck?.pickObject({ x, y, radius: 12, layerIds: ["pipelines-hit"] });
+    const onClick = near?.layer?.props.onClick as ((i: PickingInfo) => void) | undefined;
+    if (!near?.object || !onClick) return false;
+    onClick(near);
+    return true;
+  };
   const bounds = useMemo(() => geo && mainBounds(geo.countries as unknown as Parameters<typeof mainBounds>[0]), [geo]);
   const cp = p.chokepoints.find((c) => c.id === p.selectedChokepoint);
   const cpLon = cp?.lon, cpLat = cp?.lat;
@@ -274,7 +287,7 @@ export default function OilMap(p: Props) {
         onHover: !canHover ? undefined : (i: PickingInfo<CountryFeature>) =>
           setHover(i.object ? { x: i.x, y: i.y, country: i.object.properties.name, iso3: i.object.properties.iso3 } : null),
         onClick: (i: PickingInfo<CountryFeature>) => {
-          if (!i.object) return;
+          if (!i.object || tapNear(i.x, i.y)) return;
           const { iso3, name } = i.object.properties;
           // Phones, world trade on: the first tap shows the country's numbers, a second tap opens it
           if (!canHover && p.partners?.world && hover?.iso3 !== iso3) {
@@ -388,9 +401,9 @@ export default function OilMap(p: Props) {
         cursor={hover ? "pointer" : "grab"}
       >
         <NavigationControl position="top-right" showCompass={false} />
-        <DeckOverlay onDrawn={() => { if (box.current) Object.assign(box.current.style, { transition: "", opacity: "" }); }}
+        <DeckOverlay onReady={setDeck} onDrawn={() => { if (box.current) Object.assign(box.current.style, { transition: "", opacity: "" }); }}
                      layers={layers} pickingRadius={canHover ? 6 : 14} onClick={(i: PickingInfo) => {
-          if (i.layer) return;
+          if (i.layer || tapNear(i.x, i.y)) return;
           setHover(null);
           p.onEmptyClick();                                  // sea: clear the selection and zoom out
           mapRef.current?.flyTo({ center: [WORLD.longitude, WORLD.latitude], zoom: WORLD.zoom, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 900 });
