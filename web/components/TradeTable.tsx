@@ -1,15 +1,15 @@
 "use client";
 
-import { useState } from "react";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { Flow } from "@/lib/data";
-import { formatVolume } from "@/lib/format";
 
-type Side = "out" | "in";
+export type Side = "out" | "in";
+// About one tanker cargo a year; smaller flows are occasional cargoes or errors in the reports
+export const ONE_CARGO_MT = 0.1;
 type Row = { iso3: string; mt: number };
 
 // Sum flows by the partner on one side, largest first
-function rank(flows: Flow[], side: Side, country: string | null): Row[] {
+export function rank(flows: Flow[], side: Side, country: string | null): Row[] {
   const sums: Record<string, number> = {};
   for (const f of flows) {
     if (country && (side === "out" ? f.from : f.to) !== country) continue;
@@ -23,31 +23,22 @@ function mt(v: number) {
   return v >= 10 ? v.toFixed(0) : v >= 0.1 ? v.toFixed(1) : "under 0.1";
 }
 
-/** World top exporters / importers, or — with a country chosen — who it sells to and buys from. */
-export default function TradeTable({ flows, allFlows, country, names, year, onPick }: {
-  flows: Flow[];                 // world: all flows of the year; country: its flows above the minimum
-  allFlows: Flow[];              // all flows of the year, to tell "none" from "below the minimum"
+/** World exporters / importers, or — with a country chosen — who it sells to and buys from. */
+export default function TradeTable({ flows, country, names, year, side, onSide, onPick }: {
+  flows: Flow[];                 // all flows of the year
   country: string | null;
   names: Record<string, string>;
   year: number;
+  side: Side;
+  onSide: (side: Side) => void;
   onPick: (iso3: string) => void;
 }) {
-  // The user's choice holds for the country it was made for; a new country opens on its bigger side
-  const [picked, setPicked] = useState<{ country: string | null; side: Side }>({ country: null, side: "out" });
-  const volume = (s: Side) => rank(flows, s, country).reduce((t, r) => t + r.mt, 0);
-  const side: Side = picked.country === country ? picked.side
-    : country && volume("in") > volume("out") ? "in" : "out";
-  const setSide = (s: Side) => setPicked({ country, side: s });
+  const setSide = onSide;
   const rows = rank(flows, side, country);
   const total = rows.reduce((s, r) => s + r.mt, 0);
   function emptyNote() {
     if (!country) return "No data.";
-    const name = names[country] ?? country;
-    const [verb, past] = side === "out" ? ["sell", "sold"] : ["buy", "bought"];
-    const small = rank(allFlows, side, country).reduce((t, r) => t + r.mt, 0);
-    return small > 0
-      ? `${name} ${past} only ${formatVolume(small)} of crude in ${year}, below the minimum flow.`
-      : `${name} did not ${verb} crude abroad in ${year}, by UN trade data.`;
+    return `${names[country] ?? country} did not ${side === "out" ? "sell" : "buy"} crude abroad in ${year}, by UN trade data.`;
   }
   const label = country
     ? { out: "Sells to", in: "Buys from" }
@@ -60,7 +51,7 @@ export default function TradeTable({ flows, allFlows, country, names, year, onPi
         <ToggleGroupItem value="out" className="flex-1">{label.out}</ToggleGroupItem>
         <ToggleGroupItem value="in" className="flex-1">{label.in}</ToggleGroupItem>
       </ToggleGroup>
-      <div className="h-56 overflow-y-auto">                {/* fixed height; the full list scrolls */}
+      <div className="mb-2 max-h-56 overflow-y-auto border-b border-white/10 pb-2">            {/* fits a short list; a long one scrolls */}
       {rows.length === 0 ? (
         <p className="text-xs text-zinc-500">{emptyNote()}</p>
       ) : (
@@ -75,7 +66,8 @@ export default function TradeTable({ flows, allFlows, country, names, year, onPi
           <tbody>
             {rows.map((r) => (
               <tr key={r.iso3} onClick={() => onPick(r.iso3)}
-                  className="cursor-pointer text-zinc-200 hover:bg-white/5">
+                  title={r.mt < ONE_CARGO_MT ? "Under 0.1 million tonnes a year: an occasional cargo, or an error in the report" : undefined}
+                  className={`cursor-pointer hover:bg-white/5 ${r.mt < ONE_CARGO_MT ? "text-zinc-500" : "text-zinc-200"}`}>
                 <td className="py-0.5">{names[r.iso3] ?? r.iso3}</td>
                 <td className="py-0.5 text-right tabular-nums">{mt(r.mt)}</td>
                 <td className="py-0.5 text-right tabular-nums text-zinc-400">

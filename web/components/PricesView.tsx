@@ -77,7 +77,7 @@ export default function PricesView({ days, outlook }: { days: MarketDay[]; outlo
           <CartesianGrid vertical={false} stroke={GRID} />
           <XAxis dataKey="date" tickFormatter={month} minTickGap={40} tick={AXIS} axisLine={false} tickLine={false} />
           <YAxis domain={["auto", "auto"]} tickFormatter={(v: number) => `$${v}`} tick={AXIS} axisLine={false} tickLine={false} width={44} />
-          <Tooltip contentStyle={TIP} labelFormatter={(l) => day(String(l))} formatter={(v) => usd(Number(v))} />
+          <Tooltip contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} labelFormatter={(l) => day(String(l))} formatter={(v) => usd(Number(v))} />
           <Legend wrapperStyle={{ fontSize: 12 }} />
           <Line dataKey="brent" name="Brent" stroke={BLUE} strokeWidth={2} dot={false} connectNulls animationDuration={ANIM} />
           <Line dataKey="wti" name="WTI" stroke={ORANGE} strokeWidth={2} dot={false} connectNulls animationDuration={ANIM} />
@@ -96,7 +96,7 @@ export default function PricesView({ days, outlook }: { days: MarketDay[]; outlo
           <XAxis dataKey="date" tickFormatter={month} minTickGap={40} tick={AXIS} axisLine={false} tickLine={false} />
           <YAxis domain={["auto", "auto"]} tickFormatter={(v: number) => `$${v}`} tick={AXIS} axisLine={false} tickLine={false} width={44} />
           <ReferenceLine y={0} stroke="#52525b" />
-          <Tooltip contentStyle={TIP} labelFormatter={(l) => day(String(l))} formatter={(v) => usd(Number(v))} />
+          <Tooltip contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} labelFormatter={(l) => day(String(l))} formatter={(v) => usd(Number(v))} />
           <Line dataKey="spread" name="Brent minus WTI" stroke={BLUE} strokeWidth={2} dot={false} connectNulls animationDuration={ANIM} />
         </LineChart>
       </Panel>
@@ -108,7 +108,7 @@ export default function PricesView({ days, outlook }: { days: MarketDay[]; outlo
           <XAxis dataKey="date" tickFormatter={month} minTickGap={40} tick={AXIS} axisLine={false} tickLine={false} />
           <YAxis domain={["auto", "auto"]} tick={AXIS} axisLine={false} tickLine={false} width={44} />
           <ReferenceLine y={100} stroke="#52525b" />
-          <Tooltip contentStyle={TIP} labelFormatter={(l) => day(String(l))} formatter={(v) => Number(v).toFixed(0)} />
+          <Tooltip contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} labelFormatter={(l) => day(String(l))} formatter={(v) => Number(v).toFixed(0)} />
           <Legend wrapperStyle={{ fontSize: 12 }} />
           <Line dataKey="froI" name="Frontline (FRO)" stroke={BLUE} strokeWidth={2} dot={false} connectNulls animationDuration={ANIM} />
           <Line dataKey="dhtI" name="DHT Holdings (DHT)" stroke={ORANGE} strokeWidth={2} dot={false} connectNulls animationDuration={ANIM} />
@@ -177,7 +177,7 @@ function Outlook({ months }: { months: OutlookMonth[] }) {
         <XAxis dataKey="month" tickFormatter={mon} minTickGap={30} tick={AXIS} axisLine={false} tickLine={false} />
         <YAxis domain={["auto", "auto"]} tickFormatter={(v: number) => `$${v}`} tick={AXIS} axisLine={false} tickLine={false} width={44} />
         {lastHist && <ReferenceLine x={lastHist} stroke="#52525b" strokeDasharray="2 2" />}
-        <Tooltip contentStyle={TIP} labelFormatter={(l) => label(String(l))}
+        <Tooltip contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} labelFormatter={(l) => label(String(l))}
                  formatter={(v, n) => [usd(Number(v)), String(n)]} />
         <Legend wrapperStyle={{ fontSize: 12 }} />
         <Line dataKey="brentH" name="Brent" stroke={BLUE} strokeWidth={2} dot={false} animationDuration={ANIM} />

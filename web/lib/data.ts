@@ -339,3 +339,26 @@ export async function getOutlook(): Promise<OutlookMonth[]> {
   }
   return [...months.values()];
 }
+
+// ── Every country's crude exports and imports per year, for the world-view sparklines ──
+export type TradeTotals = Record<string, { year: number; exportsMt: number; importsMt: number; importsReported: boolean }[]>;
+
+export async function getTradeTotals(): Promise<TradeTotals> {
+  "use cache";
+  cacheLife("hours");
+  const years = await getFlowYears();
+  const perYear = await Promise.all(years.map((y) => getFlows(y)));
+  const out: TradeTotals = {};
+  years.forEach((year, i) => {
+    const row: Record<string, { year: number; exportsMt: number; importsMt: number; importsReported: boolean }> = {};
+    const get = (k: string) => (row[k] ??= { year, exportsMt: 0, importsMt: 0, importsReported: false });
+    for (const f of perYear[i]) {
+      get(f.from).exportsMt += f.volumeMt;
+      const imp = get(f.to);
+      imp.importsMt += f.volumeMt;
+      if (f.reportedBy !== "exporter") imp.importsReported = true;    // the country filed its own import report
+    }
+    for (const [k, v] of Object.entries(row)) (out[k] ??= []).push(v);
+  });
+  return out;
+}

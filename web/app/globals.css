@@ -132,3 +132,8 @@ body {
     @apply font-sans;
   }
 }
+/* Recharts makes charts focusable (keyboard tooltips); a mouse click drew a focus box around the chart */
+.recharts-wrapper:focus,
+.recharts-wrapper *:focus {
+  outline: none;
+}

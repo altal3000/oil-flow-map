@@ -19,28 +19,28 @@ export default function CountryHistory({ name, years }: { name: string; years: C
 
   return (
     <div className="flex flex-col gap-4">
+      <Chart title="Crude exports and imports" unit="Million tonnes · UN Comtrade">
+        <LineChart data={trade} margin={{ top: 4, right: 4, bottom: 0, left: -18 }}>
+          <CartesianGrid vertical={false} stroke="#27272a" />
+          <XAxis dataKey="year" tick={AXIS} axisLine={false} tickLine={false} />
+          <YAxis tick={AXIS} axisLine={false} tickLine={false} width={44} domain={[0, "auto"]} />
+          <Tooltip contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} formatter={(v) => num(v, 1)} />
+          <Legend wrapperStyle={{ fontSize: 11 }} iconSize={8} />
+          <Line dataKey="exportsMt" name="Exports" stroke={OUT} strokeWidth={2} dot={{ r: 2 }} animationDuration={ANIM} />
+          <Line dataKey="importsMt" name="Imports" stroke={IN} strokeWidth={2} dot={{ r: 2 }} animationDuration={ANIM} />
+        </LineChart>
+      </Chart>
+
       <Chart title="Oil production and consumption" unit="Million barrels a day · EIA"
              note={partial ? `${partial.year} production: first ${partial.productionMonths} months` : undefined}>
         <LineChart data={years} margin={{ top: 4, right: 4, bottom: 0, left: -18 }}>
           <CartesianGrid vertical={false} stroke="#27272a" />
           <XAxis dataKey="year" tick={AXIS} axisLine={false} tickLine={false} />
           <YAxis tick={AXIS} axisLine={false} tickLine={false} width={44} domain={[0, "auto"]} />
-          <Tooltip contentStyle={TIP} formatter={(v) => num(v, 2)} />
+          <Tooltip contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} formatter={(v) => num(v, 2)} />
           <Legend wrapperStyle={{ fontSize: 11 }} iconSize={8} />
           <Line dataKey="productionMbd" name="Production" stroke={OUT} strokeWidth={2} dot={{ r: 2 }} animationDuration={ANIM} />
           <Line dataKey="consumptionMbd" name="Consumption" stroke={IN} strokeWidth={2} dot={{ r: 2 }} animationDuration={ANIM} />
-        </LineChart>
-      </Chart>
-
-      <Chart title="Crude exports and imports" unit="Million tonnes · UN Comtrade">
-        <LineChart data={trade} margin={{ top: 4, right: 4, bottom: 0, left: -18 }}>
-          <CartesianGrid vertical={false} stroke="#27272a" />
-          <XAxis dataKey="year" tick={AXIS} axisLine={false} tickLine={false} />
-          <YAxis tick={AXIS} axisLine={false} tickLine={false} width={44} domain={[0, "auto"]} />
-          <Tooltip contentStyle={TIP} formatter={(v) => num(v, 1)} />
-          <Legend wrapperStyle={{ fontSize: 11 }} iconSize={8} />
-          <Line dataKey="exportsMt" name="Exports" stroke={OUT} strokeWidth={2} dot={{ r: 2 }} animationDuration={ANIM} />
-          <Line dataKey="importsMt" name="Imports" stroke={IN} strokeWidth={2} dot={{ r: 2 }} animationDuration={ANIM} />
         </LineChart>
       </Chart>
     </div>

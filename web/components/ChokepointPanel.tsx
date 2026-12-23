@@ -44,7 +44,7 @@ export default function ChokepointPanel({ chokepoint: c, dependents, year, onClo
   const eia = EIA_CRUDE[c.id];
 
   return (
-    <aside className="absolute top-3 right-14 z-10 flex max-h-[calc(100%-1.5rem)] w-96 flex-col gap-3 overflow-y-auto rounded-lg border border-white/10 bg-zinc-950/90 p-4 text-sm shadow-xl backdrop-blur">
+    <section className="flex flex-col gap-3 border-t border-white/10 pt-3">
       <div className="flex items-start justify-between gap-2">
         <div>
           <h2 className="text-base font-medium">{c.name}</h2>
@@ -78,6 +78,7 @@ export default function ChokepointPanel({ chokepoint: c, dependents, year, onClo
                 <Tooltip
                   cursor={{ stroke: "#71717a" }}
                   contentStyle={{ background: "#18181b", border: "1px solid #3f3f46", fontSize: 12 }}
+                     labelStyle={{ color: "#e4e4e7" }} itemStyle={{ color: "#e4e4e7" }}
                   labelFormatter={(w) => `Week of ${w}`}
                   formatter={(v) => [Math.round(Number(v)).toLocaleString(), t.estimated ? "kt cargo" : "tankers"]}
                 />
@@ -118,7 +119,7 @@ export default function ChokepointPanel({ chokepoint: c, dependents, year, onClo
           </>
         )}
       </div>
-    </aside>
+    </section>
   );
 }
 

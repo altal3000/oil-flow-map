@@ -5,13 +5,13 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Map, { NavigationControl, useControl, type MapRef, type ViewState } from "react-map-gl/maplibre";
 import countryPoints from "@/lib/country-points.json";
 import { MapboxOverlay, type MapboxOverlayProps } from "@deck.gl/mapbox";
-import { ArcLayer, GeoJsonLayer, IconLayer, ScatterplotLayer } from "@deck.gl/layers";
+import { GeoJsonLayer, IconLayer, ScatterplotLayer } from "@deck.gl/layers";
 import { PathStyleExtension, type PathStyleExtensionProps } from "@deck.gl/extensions";
 import type { Layer, PickingInfo } from "@deck.gl/core";
 import type { Feature, Geometry } from "geojson";
 import { setWorkerUrl } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import type { Chokepoint, Flow, Port, Refinery, Status } from "@/lib/data";
+import type { Chokepoint, Port, Refinery, Status } from "@/lib/data";
 
 // Bundlers can't resolve MapLibre's worker; serve a copy from /public (postinstall script).
 setWorkerUrl("/maplibre/maplibre-gl-worker.mjs");
@@ -28,8 +28,8 @@ export const STATUS_COLOR: Record<Status | "unknown", RGB> = {
   disrupted: [248, 113, 113],
   unknown:   [148, 163, 184],
 };
-const EXPORT_COLOR: RGB = [251, 146, 60];   // orange end = exporter
-const IMPORT_COLOR: RGB = [56, 189, 248];   // blue end = importer
+const OUT_COLOR: RGB = [251, 146, 60];      // orange = where the selected country sells
+const IN_COLOR: RGB = [56, 189, 248];       // blue = where it buys
 const BEHIND_COLOR: RGB = [167, 139, 250];  // violet = country behind the selected chokepoint
 const PIPE_COLOR: RGB = [168, 162, 158];    // warm grey: pipelines are background, not data
 const PORT_COLOR: RGB = [228, 228, 231];    // light grey = oil port
@@ -49,13 +49,10 @@ type PipeProps = { id: string; name: string; capacity_bpd: number | null; countr
                    ports: string[]; accuracy: string | null; schematic: boolean; offshore: boolean };
 const DASHED = new PathStyleExtension({ dash: true });
 const PIPES_URL = "/geo/pipelines.geojson";
+const WORLD = { longitude: 40, latitude: 22, zoom: 1.6 };   // the starting view
+const COUNTRY_ZOOM = 4;       // standard zoom for a selected country (lower if it does not fit)
+const CHOKEPOINT_ZOOM = 5;
 const HIT_PAD = 16;     // px added around thin lines so they are easy to hover
-
-const REPORTED: Record<Flow["reportedBy"], string> = {
-  importer: "reported by the importer (UN Comtrade)",
-  exporter: "reported by the exporter; the importer reports nothing (UN Comtrade)",
-  us_statistics: "US import statistics (EIA)",
-};
 
 // deck.gl layers belong to one Deck. The overlay builds a new Deck whenever it is re-added
 // (React Strict Mode, or the page coming back from hiding), so hand that Deck fresh copies.
@@ -74,9 +71,14 @@ function DeckOverlay(props: MapboxOverlayProps) {
 
 type Props = {
   chokepoints: Chokepoint[];
-  flows: Flow[];
+  // Country view: its trade partners in the year, shaded by volume (million tonnes)
+  // World view (nothing selected): every country by its total exports or imports
+  partners: { side: "out" | "in"; volumes: Record<string, number>; name: string; year: number; world: boolean;
+              top?: Record<string, { iso3: string; mt: number }[]>;
+              trend?: Record<string, { year: number; mt: number; unreported: boolean }[]> } | null;
   names: Record<string, string>;
-  maxVolume: number;
+  showAllPartners: number;
+  zoomOut: number;                             // bumped when a panel is closed: back to the world view                     // bumped by "Show all partners": zoom out to every partner
   selectedChokepoint: string | null;
   selectedCountry: string | null;
   shading: Record<string, "only" | "partly"> | null;   // chokepoint view: countries behind it
@@ -89,7 +91,7 @@ type Props = {
   refineries: Refinery[] | null;               // null = layer off
 };
 
-type Hover = { x: number; y: number; chokepoint?: Chokepoint; flow?: Flow; country?: string;
+type Hover = { x: number; y: number; chokepoint?: Chokepoint; country?: string; iso3?: string;
                pipe?: PipeProps; port?: Port; refinery?: Refinery };
 type CountryFeature = { properties: { iso3: string; name: string } };
 
@@ -99,24 +101,70 @@ export default function OilMap(p: Props) {
   // a new key on return builds a fresh map instead of reattaching layers to the dead one.
   const [mapKey, setMapKey] = useState(0);
   useEffect(() => () => setMapKey((k) => k + 1), []);
-  // Centre the map on a newly selected country or chokepoint (zoom stays as it is)
+  // Zoom to a newly selected country (its main landmass) or chokepoint
   const mapRef = useRef<MapRef>(null);
-  const cp = p.chokepoints.find((c) => c.id === p.selectedChokepoint);
-  const target: [number, number] | null = cp ? [cp.lon, cp.lat]
-    : p.selectedCountry ? ((countryPoints as Record<string, number[]>)[p.selectedCountry] as [number, number] | undefined) ?? null : null;
-  const [tLon, tLat] = target ?? [null, null];
+  const [bounds, setBounds] = useState<Record<string, [number, number, number, number]> | null>(null);
   useEffect(() => {
-    if (tLon != null && tLat != null) mapRef.current?.flyTo({ center: [tLon, tLat], duration: 800 });
-  }, [tLon, tLat]);
-  const [view, setView] = useState<Partial<ViewState>>({ longitude: 40, latitude: 22, zoom: 1.6 });  // kept for the rebuilt map
+    fetch("/geo/countries.geojson").then((r) => r.json()).then((g) => setBounds(mainBounds(g)));
+  }, []);
+  const cp = p.chokepoints.find((c) => c.id === p.selectedChokepoint);
+  const cpLon = cp?.lon, cpLat = cp?.lat;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    // Keep clear of the panel column, but never more than the map has room for
+    const { clientWidth: w, clientHeight: h } = map.getContainer();
+    const pad = { top: Math.min(40, h * 0.1), bottom: Math.min(40, h * 0.1),
+                  left: Math.min(420, w * 0.4), right: Math.min(60, w * 0.08) };   // panel column on the left
+    // Same framing from any position: a standard zoom, centred in the map area beside the panel.
+    // A country too big for that zoom is zoomed out just enough to fit.
+    if (cpLon != null && cpLat != null) {
+      map.flyTo({ center: [cpLon, cpLat], zoom: CHOKEPOINT_ZOOM, padding: pad, duration: 900 });
+    } else if (p.selectedCountry && bounds?.[p.selectedCountry]) {
+      const [w0, s0, e0, n0] = bounds[p.selectedCountry];
+      const fit = map.cameraForBounds([[w0, s0], [e0, n0]], { padding: pad })?.zoom ?? 2;
+      map.flyTo({ center: [(w0 + e0) / 2, (s0 + n0) / 2], zoom: Math.min(COUNTRY_ZOOM, fit), padding: pad, duration: 900 });
+    } else if (p.selectedCountry) {
+      const pt = (countryPoints as Record<string, number[]>)[p.selectedCountry];
+      if (pt) map.flyTo({ center: [pt[0], pt[1]], zoom: COUNTRY_ZOOM, padding: pad, duration: 900 });
+    }
+  }, [cpLon, cpLat, p.selectedCountry, bounds]);
+
+  // A panel closed: back to the starting world view, as a click on the sea does
+  useEffect(() => {
+    if (p.zoomOut) mapRef.current?.flyTo({ ...WORLD, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 900 });
+  }, [p.zoomOut]);
+
+  // "Show all partners": fit the country and every partner, the short way round the globe
+  const partnersRef = useRef(p.partners);
+  useLayoutEffect(() => { partnersRef.current = p.partners; });
+  useEffect(() => {
+    const map = mapRef.current, partners = partnersRef.current;
+    if (!p.showAllPartners || !map || !partners || !p.selectedCountry) return;
+    const pts = [p.selectedCountry, ...Object.keys(partners.volumes)]
+      .map((iso3) => (countryPoints as Record<string, number[]>)[iso3]).filter(Boolean);
+    if (pts.length < 2) return;
+    // A box centred on the selected country, wide enough to reach every partner (the short way round)
+    const [cx, cy] = pts[0];
+    const dLon = Math.max(...pts.map((q) => { const d = Math.abs(q[0] - cx) % 360; return d > 180 ? 360 - d : d; }));
+    const dLat = Math.max(...pts.map((q) => Math.abs(q[1] - cy)));
+    const { clientWidth: w, clientHeight: h } = map.getContainer();
+    const pad = { top: Math.min(40, h * 0.1), bottom: Math.min(40, h * 0.1),
+                  left: Math.min(420, w * 0.4), right: Math.min(60, w * 0.08) };
+    const box: [[number, number], [number, number]] =
+      [[cx - dLon, Math.max(-85, cy - dLat)], [cx + dLon, Math.min(85, cy + dLat)]];
+    const cam = map.cameraForBounds(box, { padding: pad, maxZoom: COUNTRY_ZOOM });
+    // Never smaller than the starting world view
+    map.flyTo({ center: [cx, cy],
+                zoom: Math.max(WORLD.zoom, cam?.zoom ?? WORLD.zoom), padding: pad, duration: 900 });
+  }, [p.showAllPartners]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const [view, setView] = useState<Partial<ViewState>>(WORLD);  // kept for the rebuilt map
   const cpName = useMemo(
     () => Object.fromEntries(p.chokepoints.map((c) => [c.id, c.name])), [p.chokepoints]);
 
   const hoverPipe = hover?.pipe?.id ?? null;
-  const hoverFlow = hover?.flow ?? null;
   const layers = (() => {
-    const width = (f: Flow) => 1 + 11 * Math.sqrt(f.volumeMt / Math.max(p.maxVolume, 1));
-    const alpha = 200;
+    const maxPartner = p.partners ? Math.max(...Object.values(p.partners.volumes), 0.001) : 1;
     const pipeWidth = (f: Feature<Geometry, PipeProps>) => 1 + 3 * Math.sqrt((f.properties.capacity_bpd ?? 0) / 5e6);
     return [
       new GeoJsonLayer<CountryFeature["properties"]>({
@@ -125,20 +173,25 @@ export default function OilMap(p: Props) {
         filled: true,
         stroked: true,
         getFillColor: (f) => {
-          if (f.properties.iso3 === p.selectedCountry) return [56, 189, 248, 50];
-          const s = p.shading?.[f.properties.iso3];
+          const iso3 = f.properties.iso3;
+          if (iso3 === p.selectedCountry) return [255, 255, 255, 40];
+          const v = p.partners?.volumes[iso3];
+          if (p.partners && v) {          // darker for more; square root so small partners still show
+            return [...(p.partners.side === "out" ? OUT_COLOR : IN_COLOR), 40 + 170 * Math.sqrt(v / maxPartner)];
+          }
+          const s = p.shading?.[iso3];
           if (!s) return [0, 0, 0, 0];
           return [...BEHIND_COLOR, s === "only" ? 170 : 60];
         },
-        getLineColor: (f) => (f.properties.iso3 === p.selectedCountry ? [56, 189, 248, 200] : [0, 0, 0, 0]),
+        getLineColor: (f) => (f.properties.iso3 === p.selectedCountry ? [255, 255, 255, 220] : [0, 0, 0, 0]),
         lineWidthMinPixels: 1,
         pickable: true,
         autoHighlight: true,
         highlightColor: [255, 255, 255, 25],
         onHover: (i: PickingInfo<CountryFeature>) =>
-          setHover(i.object ? { x: i.x, y: i.y, country: i.object.properties.name } : null),
+          setHover(i.object ? { x: i.x, y: i.y, country: i.object.properties.name, iso3: i.object.properties.iso3 } : null),
         onClick: (i: PickingInfo<CountryFeature>) => { if (i.object) p.onCountryClick(i.object.properties.iso3); },
-        updateTriggers: { getFillColor: [p.selectedCountry, p.shading], getLineColor: p.selectedCountry },
+        updateTriggers: { getFillColor: [p.selectedCountry, p.shading, p.partners], getLineColor: p.selectedCountry },
       }),
       new GeoJsonLayer<PipeProps, PathStyleExtensionProps<Feature<Geometry, PipeProps>>>({
         id: "pipelines",
@@ -166,34 +219,6 @@ export default function OilMap(p: Props) {
         pickable: true,
         onHover: (i: PickingInfo<{ properties: PipeProps }>) =>
           setHover(i.object ? { x: i.x, y: i.y, pipe: i.object.properties } : null),
-      }),
-      new ArcLayer<Flow>({
-        id: "flows",
-        data: p.flows,
-        getSourcePosition: (f) => f.source,
-        getTargetPosition: (f) => f.target,
-        getSourceColor: (f) => (f === hoverFlow ? [255, 255, 255, 230] : [...EXPORT_COLOR, alpha]),
-        getTargetColor: (f) => (f === hoverFlow ? [255, 255, 255, 230] : [...IMPORT_COLOR, alpha]),
-        getWidth: width,
-        widthUnits: "pixels",
-        greatCircle: true,
-        getHeight: 0.6,
-        updateTriggers: { getWidth: p.maxVolume, getSourceColor: hoverFlow, getTargetColor: hoverFlow },
-      }),
-      new ArcLayer<Flow>({                        // invisible, wider band: easy to hover
-        id: "flows-hit",
-        data: p.flows,
-        getSourcePosition: (f) => f.source,
-        getTargetPosition: (f) => f.target,
-        getSourceColor: [0, 0, 0, 1],
-        getTargetColor: [0, 0, 0, 1],
-        getWidth: (f) => width(f) + HIT_PAD,
-        widthUnits: "pixels",
-        greatCircle: true,
-        getHeight: 0.6,
-        pickable: true,
-        onHover: (i: PickingInfo<Flow>) => setHover(i.object ? { x: i.x, y: i.y, flow: i.object } : null),
-        updateTriggers: { getWidth: p.maxVolume },
       }),
       new IconLayer<Refinery>({
         id: "refineries",
@@ -269,7 +294,11 @@ export default function OilMap(p: Props) {
         }}
       >
         <NavigationControl position="top-right" showCompass={false} />
-        <DeckOverlay layers={layers} pickingRadius={6} onClick={(i: PickingInfo) => { if (!i.layer) p.onEmptyClick(); }} />
+        <DeckOverlay layers={layers} pickingRadius={6} onClick={(i: PickingInfo) => {
+          if (i.layer) return;
+          p.onEmptyClick();                                  // sea: clear the selection and zoom out
+          mapRef.current?.flyTo({ ...WORLD, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 900 });
+        }} />
       </Map>
       {hover && (
         <div
@@ -281,8 +310,29 @@ export default function OilMap(p: Props) {
           }}
         >
           {hover.country && <div className="font-medium">{hover.country}</div>}
+          {hover.iso3 && p.partners?.volumes[hover.iso3] != null && (
+            <div className="text-zinc-300">
+              {p.partners.world
+                ? `${p.partners.side === "out" ? "Exported" : "Imported"} ${formatVolume(p.partners.volumes[hover.iso3])} of crude in ${p.partners.year}`
+                : `${p.partners.side === "out" ? "Bought" : "Sold"} ${formatVolume(p.partners.volumes[hover.iso3])} of crude ${p.partners.side === "out" ? "from" : "to"} ${p.partners.name} in ${p.partners.year}`}
+            </div>
+          )}
+          {hover.iso3 && p.partners?.world && p.partners.trend?.[hover.iso3] && (
+            <Sparkline points={p.partners.trend[hover.iso3]} year={p.partners.year}
+                       color={p.partners.side === "out" ? OUT_COLOR : IN_COLOR} />
+          )}
+          {hover.iso3 && p.partners?.world && (p.partners.top?.[hover.iso3]?.length ?? 0) > 0 && (
+            <div className="mt-2.5 border-t border-white/10 pt-2 text-zinc-400">
+              <div className="mb-0.5 text-zinc-500">{p.partners.side === "out" ? "Top buyers" : "Top suppliers"}, million tonnes</div>
+              {p.partners.top![hover.iso3].map((t) => (
+                <div key={t.iso3} className="flex justify-between gap-4">
+                  <span>{p.names[t.iso3] ?? t.iso3}</span>
+                  <span className="tabular-nums">{t.mt >= 10 ? t.mt.toFixed(0) : t.mt.toFixed(1)}</span>
+                </div>
+              ))}
+            </div>
+          )}
           {hover.chokepoint && <ChokepointTip c={hover.chokepoint} />}
-          {hover.flow && <FlowTip f={hover.flow} names={p.names} />}
           {hover.pipe && <PipeTip d={hover.pipe} names={p.names} />}
           {hover.port && <PortTip d={hover.port} names={p.names} cpName={cpName} />}
           {hover.refinery && <RefineryTip d={hover.refinery} names={p.names} />}
@@ -314,23 +364,6 @@ function ChokepointTip({ c }: { c: Chokepoint }) {
         </div>
       )}
       <div className="mt-1 text-zinc-500">Click for details</div>
-    </>
-  );
-}
-
-function FlowTip({ f, names }: { f: Flow; names: Record<string, string> }) {
-  return (
-    <>
-      <div className="font-medium">
-        {names[f.from] ?? f.from} → {names[f.to] ?? f.to}
-      </div>
-      <div className="text-zinc-300">
-        {f.weightEstimated && "≈ "}{formatVolume(f.volumeMt)} of crude
-      </div>
-      {f.weightEstimated && (
-        <div className="text-zinc-500">Estimated from the reported value (no weight reported)</div>
-      )}
-      <div className="text-zinc-500">{REPORTED[f.reportedBy]}</div>
     </>
   );
 }
@@ -383,5 +416,58 @@ function PortTip({ d, names, cpName }: { d: Port; names: Record<string, string>;
       {d.pipelines.length > 0 && <div className="text-zinc-400">Pipelines: {d.pipelines.slice(0, 3).join(", ")}{d.pipelines.length > 3 && " and more"}</div>}
       {d.chokepoint && <div className="text-zinc-400">Must pass {cpName[d.chokepoint] ?? d.chokepoint} to reach the ocean</div>}
     </>
+  );
+}
+
+// Bounding box of each country's largest polygon, so France means mainland France, not French Guiana too
+type Ring = number[][];
+function mainBounds(g: { features: { properties: { iso3: string }; geometry: { type: string; coordinates: unknown } }[] }) {
+  const area = (r: Ring) => Math.abs(r.reduce((a, [x1, y1], i) => {
+    const [x2, y2] = r[(i + 1) % r.length];
+    return a + x1 * y2 - x2 * y1;
+  }, 0)) / 2;
+  const out: Record<string, [number, number, number, number]> = {};
+  for (const f of g.features) {
+    const polys = (f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.coordinates) as Ring[][];
+    const main = polys.reduce((best, poly) => (area(poly[0]) > area(best[0]) ? poly : best), polys[0]);
+    if (!main) continue;
+    const xs = main[0].map((c) => c[0]), ys = main[0].map((c) => c[1]);
+    out[f.properties.iso3] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  }
+  return out;
+}
+
+// Tiny yearly line for the hover box: hollow dots where the country filed no report that year
+function Sparkline({ points, year, color }: {
+  points: { year: number; mt: number; unreported: boolean }[]; year: number; color: RGB;
+}) {
+  const W = 150, H = 30, max = Math.max(...points.map((q) => q.mt), 0.001);
+  const x = (i: number) => 3 + (i * (W - 6)) / Math.max(points.length - 1, 1);
+  const y = (v: number) => H - 3 - (v / max) * (H - 6);
+  const i = points.findIndex((q) => q.year === year);
+  const now = points[i], prev = points[i - 1];
+  let change: string | null = null;
+  if (now && prev && (now.unreported || prev.unreported)) change = "not reported";
+  else if (now && prev && prev.mt > 0) {
+    const pct = Math.round((100 * (now.mt - prev.mt)) / prev.mt);
+    change = `${pct >= 0 ? "+" : "−"}${Math.abs(pct)}% on ${prev.year}`;
+  }
+  const rgb = `rgb(${color.join(",")})`;
+  return (
+    <div className="mt-2.5 flex items-end gap-2">
+      <svg width={W} height={H} className="overflow-visible">
+        <polyline fill="none" stroke={rgb} strokeWidth={1.5}
+                  points={points.map((q, k) => `${x(k)},${y(q.mt)}`).join(" ")} />
+        {points.map((q, k) => (
+          <circle key={q.year} cx={x(k)} cy={y(q.mt)} r={q.year === year ? 2.5 : 1.5}
+                  fill={q.unreported ? "#18181b" : rgb} stroke={rgb} strokeWidth={1} />
+        ))}
+      </svg>
+      <div className="text-zinc-500">
+        <div>{points[0].year}–{points[points.length - 1].year}</div>
+        {change && <div className="text-zinc-300">{change}</div>}
+        {points.some((q) => q.unreported) && <div>hollow: not reported</div>}
+      </div>
+    </div>
   );
 }

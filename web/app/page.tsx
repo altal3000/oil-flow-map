@@ -17,7 +17,7 @@ export default function Home() {
   return (
     <main className="flex h-dvh flex-col bg-zinc-950 text-zinc-100">
       <SiteHeader>
-        Arcs: crude trade, orange = exporter, blue = importer · Circles: chokepoints, colour = status today, size = vulnerability
+        Click a country for its profile, a chokepoint for its traffic · Circles: chokepoints, colour = status today, size = vulnerability
       </SiteHeader>
       <div className="flex-1">
         <Suspense fallback={<div className="grid h-full place-items-center text-sm text-zinc-500">Loading map…</div>}>

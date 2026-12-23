@@ -8,6 +8,7 @@ const LAYERS = [
   { id: "ports", label: "Ports" },
   { id: "refineries", label: "Refineries" },
   { id: "chokepoints", label: "Chokepoints" },
+  { id: "trade", label: "World crude trade" },
 ];
 
 /** Map layers on/off: a button styled like the zoom buttons, opening a small list. */
