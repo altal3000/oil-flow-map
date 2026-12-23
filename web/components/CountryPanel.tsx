@@ -36,13 +36,13 @@ export default function CountryPanel({ iso3, names, year, years, onYear, flows, 
   const importsUnreported = !flows.some((f) => f.to === iso3 && f.reportedBy !== "exporter");
 
   return (
-    <section className="flex flex-col gap-4 border-t border-white/10 pt-3">
+    <section className="flex flex-col gap-4">
       <div className="flex items-start justify-between gap-2">
         <div>
           <h2 className="text-xl font-semibold">{name}</h2>
           <p className="mt-1 flex items-center gap-2 text-xs text-dim">Trade year <YearSelect years={years} year={year} onYear={onYear} /></p>
         </div>
-        <button onClick={onClose} className="-m-3 grid size-11 shrink-0 place-items-center rounded-full text-dim hover:bg-white/5 hover:text-zinc-200" aria-label="Close">✕</button>
+        <button onClick={onClose} className="-m-3 grid size-11 shrink-0 place-items-center rounded-full text-dim max-md:hidden hover:bg-white/5 hover:text-zinc-200" aria-label="Close">✕</button>
       </div>
 
       <Stats items={[

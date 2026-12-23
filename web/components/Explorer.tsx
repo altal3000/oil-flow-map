@@ -12,6 +12,11 @@ import YearSelect from "@/components/YearSelect";
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from "@/components/ui/combobox";
 import type { Chokepoint, Country, CountryYear, Dependent, Flow, Port, Refinery, TradeTotals } from "@/lib/data";
 
+type Drawer = "half" | "full";
+const DRAWER_CLASS: Record<Drawer, string> = {
+  half: "max-md:max-h-[50%]",
+  full: "max-md:max-h-[calc(100%-0.75rem)]",
+};
 const ALL = "all";
 
 type Props = {
@@ -48,6 +53,9 @@ export default function Explorer(p: Props) {
   const selectChokepoint = (id: string) => { setChokepoint(id); setCountry(ALL); setPort(null); };
   const selectPort = (pt: Port) => { setPort(pt); setCountry(ALL); setChokepoint(ALL); };
   const [showAll, setShowAll] = useState(0);
+  // Phones: the panel is a drawer, half or full height; a new selection opens it at half
+  const [drawer, setDrawer] = useState<{ key: string; size: Drawer }>({ key: "", size: "half" });
+  const [dragY, setDragY] = useState<number | null>(null);
   const [zoomOut, setZoomOut] = useState(0);       // bumped by a panel's close button: back to the world view
   const [layersOn, setLayersOn] = useState<string[]>(["pipelines", "ports", "chokepoints"]);
 
@@ -108,6 +116,16 @@ export default function Explorer(p: Props) {
     d.feeds.length === 0 && d.otherPorts.length === 0 && d.bypass.length === 0 ? "only" : "partly"] as const)),
   [dependents]);
   const selectedCp = p.chokepoints.find((c) => c.id === chokepoint);
+  const selKey = `${country}|${chokepoint}|${port?.id ?? ""}`;
+  const size = drawer.key === selKey ? drawer.size : "half";
+  // Swipe up for the full drawer; swipe down closes it, as a tap on the sea does; a tap goes half <-> full
+  const endDrag = (y: number) => {
+    if (dragY == null) return;
+    const d = y - dragY;
+    setDragY(null);
+    if (d > 10) { setCountry(ALL); setChokepoint(ALL); setPort(null); setZoomOut((n) => n + 1); return; }
+    setDrawer({ key: selKey, size: d < -10 ? "full" : size === "full" ? "half" : "full" });
+  };
 
   return (
     <div className="relative h-full w-full">
@@ -133,7 +151,7 @@ export default function Explorer(p: Props) {
       />
 
       {worldOn && country === ALL && chokepoint === ALL && !port && (
-        <div className="absolute bottom-8 left-1/2 z-10 flex -translate-x-1/2 items-center gap-3 rounded-lg border border-white/10 bg-zinc-950/90 px-3 py-2 text-xs text-zinc-300 shadow-xl backdrop-blur">
+        <div className="absolute bottom-8 left-1/2 z-10 flex -translate-x-1/2 items-center gap-3 max-md:w-[calc(100%-1.5rem)] max-md:flex-wrap max-md:justify-center rounded-lg border border-white/10 bg-zinc-950/90 px-3 py-2 text-xs text-zinc-300 shadow-xl backdrop-blur">
           <span className="flex items-center gap-2">World crude trade <YearSelect years={p.years} year={year} onYear={setYear} /></span>
           <span className="flex items-center gap-1 text-dim">
             less
@@ -155,12 +173,22 @@ export default function Explorer(p: Props) {
       }} />
 
       {/* One column: search on top, then whatever is selected; wider while a profile is open */}
-      <aside className={`absolute top-3 left-3 z-10 flex max-h-[calc(100%-1.5rem)] flex-col gap-3 overflow-y-auto rounded-lg border border-white/10 bg-zinc-950/90 p-4 text-sm shadow-xl backdrop-blur transition-[width] duration-200 ${country !== ALL || selectedCp || port ? "w-96" : "w-56"}`}>
+      <aside className={`absolute top-3 left-3 z-10 flex max-h-[calc(100%-1.5rem)] flex-col gap-3 overflow-y-auto rounded-lg border border-white/10 bg-zinc-950/90 p-4 text-sm shadow-xl backdrop-blur transition-[width,max-height] duration-200 ${country !== ALL || selectedCp || port
+        ? `w-96 max-md:inset-x-0 max-md:top-auto max-md:bottom-0 max-md:w-auto max-md:rounded-b-none max-md:border-x-0 max-md:border-b-0 max-md:pt-0 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] ${DRAWER_CLASS[size]}`   // phones: a drawer at the bottom
+        : "w-56 max-md:w-44 max-md:p-2"}`}>
+        {(country !== ALL || selectedCp || port) && (
+          <button aria-label={size === "full" ? "Shrink the panel" : "Enlarge the panel"}
+                  onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setDragY(e.clientY); }} onPointerUp={(e) => endDrag(e.clientY)}
+                  onPointerCancel={() => setDragY(null)}
+                  className="sticky top-0 z-10 -mx-4 -mb-1 flex shrink-0 touch-none justify-center bg-zinc-950 pt-2 pb-3 md:hidden">
+            <span className="h-1 w-10 rounded-full bg-zinc-500" />
+          </button>
+        )}
         {country === ALL && !port && chokepoint === ALL && (
           <Combobox items={countryIds} value={country === ALL ? null : country}
                     itemToStringLabel={(iso3: string) => names[iso3] ?? iso3}
                     onValueChange={(v) => (v ? selectCountry(v) : setCountry(ALL))}>
-            <ComboboxInput placeholder="Select a country" showClear={country !== ALL} className="h-8 w-full" />
+            <ComboboxInput placeholder="Find a country" showClear={country !== ALL} className="h-8 w-full" />
             <ComboboxContent>
               <ComboboxEmpty>No country found</ComboboxEmpty>
               <ComboboxList>

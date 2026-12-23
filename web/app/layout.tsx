@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
@@ -16,6 +16,9 @@ export const metadata: Metadata = {
   title: "Oil Flow Map",
   description: "Global crude oil flows, chokepoints and infrastructure",
 };
+
+// Full screen on phones with a notch or home bar; the drawer pads itself clear of them
+export const viewport: Viewport = { viewportFit: "cover", themeColor: "#09090b" };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (

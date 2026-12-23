@@ -156,3 +156,6 @@ body {
 }
 .maplibregl-ctrl-attrib.maplibregl-compact a { color: #d4d4d8; }
 .maplibregl-ctrl-attrib-button { filter: invert(0.85); }
+
+/* The map credits stay hidden until the map has loaded: MapLibre opens them while loading */
+.maplibregl-map:not(.credits-ready) .maplibregl-ctrl-attrib { visibility: hidden; }

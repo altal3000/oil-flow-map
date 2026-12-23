@@ -5,6 +5,7 @@ import Stats from "@/components/Stats";
 import { useEffect, useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { Port, PortDetail, PortFile } from "@/lib/data";
+import { useTouchRelease } from "@/lib/useTouchRelease";
 
 const LOADED = "#fb923c", UNLOADED = "#38bdf8";   // same as the map: orange = out, blue = in
 const DAY = 86_400_000;
@@ -56,6 +57,7 @@ const mt = (v: number) => (v >= 10 ? v.toFixed(0) : v >= 1 ? v.toFixed(1) : v.to
 
 export default function PortPanel({ port, countryName, chokepointName, onCountry, onChokepoint, onClose }: Props) {
   const [detail, setDetail] = useState<{ id: string; data: PortDetail } | null>(null);
+  const { off, touch } = useTouchRelease();
   useEffect(() => {
     let cancelled = false;
     fetch(`/data/port/${encodeURIComponent(port.id)}.json`).then((r) => r.json())
@@ -91,7 +93,7 @@ export default function PortPanel({ port, countryName, chokepointName, onCountry
   const years = months.filter((m) => m.month.endsWith("-01")).map((m) => m.month);
 
   return (
-    <section className="flex flex-col gap-3 border-t border-white/10 pt-3">
+    <section className="flex flex-col gap-3">
       <div className="flex items-start justify-between gap-2">
         <div>
           <h2 className="text-xl font-semibold">{port.name}</h2>
@@ -99,7 +101,7 @@ export default function PortPanel({ port, countryName, chokepointName, onCountry
             {countryName}
           </button>
         </div>
-        <button onClick={onClose} className="-m-3 grid size-11 shrink-0 place-items-center rounded-full text-dim hover:bg-white/5 hover:text-zinc-200" aria-label="Close">✕</button>
+        <button onClick={onClose} className="-m-3 grid size-11 shrink-0 place-items-center rounded-full text-dim max-md:hidden hover:bg-white/5 hover:text-zinc-200" aria-label="Close">✕</button>
       </div>
 
       {d && last12.length > 0 && (
@@ -118,7 +120,7 @@ export default function PortPanel({ port, countryName, chokepointName, onCountry
           <span><span className="mr-1 inline-block h-0.5 w-3 align-middle" style={{ background: UNLOADED }} />Unloaded</span>
           <span className="text-dim">million tonnes a month</span>
         </p>
-        <div className="h-44">
+        <div className="h-44" {...touch}>
           {!d ? <p className="text-xs text-dim">Loading…</p> : (
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={months} margin={{ top: 4, right: 4, bottom: 0, left: -16 }}>
@@ -127,13 +129,13 @@ export default function PortPanel({ port, countryName, chokepointName, onCountry
                        tick={{ fill: "#a1a1aa", fontSize: 11 }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fill: "#a1a1aa", fontSize: 11 }} axisLine={false} tickLine={false} width={44}
                        tickFormatter={(v: number) => mt(v)} />
-                <Tooltip cursor={{ stroke: "#71717a" }}
+                <Tooltip active={off ? false : undefined} cursor={{ stroke: "#71717a" }}
                          contentStyle={{ background: "#18181b", border: "1px solid #3f3f46", fontSize: 12 }}
                          labelStyle={{ color: "#e4e4e7" }} itemStyle={{ color: "#e4e4e7" }}
                          labelFormatter={(m) => monthName(String(m))}
                          formatter={(v, n) => [`${mt(Number(v))} million tonnes`, n === "loaded" ? "Loaded" : "Unloaded"]} />
-                <Line dataKey="loaded" stroke={LOADED} strokeWidth={1.5} dot={false} isAnimationActive={false} />
-                <Line dataKey="unloaded" stroke={UNLOADED} strokeWidth={1.5} dot={false} isAnimationActive={false} />
+                <Line dataKey="loaded" stroke={LOADED} strokeWidth={1.5} dot={false} activeDot={off ? false : undefined} isAnimationActive={false} />
+                <Line dataKey="unloaded" stroke={UNLOADED} strokeWidth={1.5} dot={false} activeDot={off ? false : undefined} isAnimationActive={false} />
               </LineChart>
             </ResponsiveContainer>
           )}

@@ -2,6 +2,7 @@
 
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { CountryYear } from "@/lib/data";
+import { useTouchRelease } from "@/lib/useTouchRelease";
 
 // Same meaning as on the map: orange = out of the country, blue = into it
 const OUT = "#fb923c", IN = "#38bdf8";
@@ -13,21 +14,22 @@ const num = (v: unknown, digits: number) => (v == null ? "no data" : Number(v).t
 
 /** A country since 2019: oil production and consumption (EIA), crude exports and imports (UN Comtrade). */
 export default function CountryHistory({ name, years }: { name: string; years: CountryYear[] | null }) {
+  const { off, touch } = useTouchRelease();
   if (!years) return <p className="text-xs text-dim">Loading {name}’s history…</p>;
   const partial = years.find((y) => y.productionMonths != null && y.productionMonths < 12);
   const trade = years.filter((y) => y.exportsMt != null || y.importsMt != null);
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4" {...touch}>
       <Chart title="Crude exports and imports" unit="Million tonnes · UN Comtrade">
         <LineChart data={trade} margin={{ top: 4, right: 4, bottom: 0, left: -18 }}>
           <CartesianGrid vertical={false} stroke="#27272a" />
           <XAxis dataKey="year" tick={AXIS} axisLine={false} tickLine={false} />
           <YAxis tick={AXIS} axisLine={false} tickLine={false} width={44} domain={[0, "auto"]} />
-          <Tooltip contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} formatter={(v) => num(v, 1)} />
+          <Tooltip active={off ? false : undefined} contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} formatter={(v) => num(v, 1)} />
           <Legend wrapperStyle={{ fontSize: 11 }} iconSize={8} />
-          <Line dataKey="exportsMt" name="Exports" stroke={OUT} strokeWidth={2} dot={{ r: 2 }} animationDuration={ANIM} />
-          <Line dataKey="importsMt" name="Imports" stroke={IN} strokeWidth={2} dot={{ r: 2 }} animationDuration={ANIM} />
+          <Line dataKey="exportsMt" name="Exports" stroke={OUT} strokeWidth={2} dot={{ r: 2 }} activeDot={off ? false : undefined} animationDuration={ANIM} />
+          <Line dataKey="importsMt" name="Imports" stroke={IN} strokeWidth={2} dot={{ r: 2 }} activeDot={off ? false : undefined} animationDuration={ANIM} />
         </LineChart>
       </Chart>
 
@@ -37,10 +39,10 @@ export default function CountryHistory({ name, years }: { name: string; years: C
           <CartesianGrid vertical={false} stroke="#27272a" />
           <XAxis dataKey="year" tick={AXIS} axisLine={false} tickLine={false} />
           <YAxis tick={AXIS} axisLine={false} tickLine={false} width={44} domain={[0, "auto"]} />
-          <Tooltip contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} formatter={(v) => num(v, 2)} />
+          <Tooltip active={off ? false : undefined} contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} formatter={(v) => num(v, 2)} />
           <Legend wrapperStyle={{ fontSize: 11 }} iconSize={8} />
-          <Line dataKey="productionMbd" name="Production" stroke={OUT} strokeWidth={2} dot={{ r: 2 }} animationDuration={ANIM} />
-          <Line dataKey="consumptionMbd" name="Consumption" stroke={IN} strokeWidth={2} dot={{ r: 2 }} animationDuration={ANIM} />
+          <Line dataKey="productionMbd" name="Production" stroke={OUT} strokeWidth={2} dot={{ r: 2 }} activeDot={off ? false : undefined} animationDuration={ANIM} />
+          <Line dataKey="consumptionMbd" name="Consumption" stroke={IN} strokeWidth={2} dot={{ r: 2 }} activeDot={off ? false : undefined} animationDuration={ANIM} />
         </LineChart>
       </Chart>
     </div>

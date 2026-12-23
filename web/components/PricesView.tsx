@@ -14,11 +14,11 @@ const ANIM = 500;     // ms; Recharts default is 1500
 const TIP = { background: "#18181b", border: "1px solid #3f3f46", fontSize: 12 };
 
 const RANGES = [
-  { id: "3m", label: "3 months", months: 3 },
-  { id: "6m", label: "6 months", months: 6 },
-  { id: "1y", label: "1 year", months: 12 },
-  { id: "2y", label: "2 years", months: 24 },
-  { id: "all", label: "Since 2023", months: null },
+  { id: "3m", short: "3m", label: "3 months", months: 3 },
+  { id: "6m", short: "6m", label: "6 months", months: 6 },
+  { id: "1y", short: "1y", label: "1 year", months: 12 },
+  { id: "2y", short: "2y", label: "2 years", months: 24 },
+  { id: "all", short: "All", label: "Since 2023", months: null },
 ] as const;
 type RangeId = (typeof RANGES)[number]["id"];
 
@@ -32,6 +32,7 @@ type Row = MarketDay & { spread: number | null; froI: number | null; dhtI: numbe
 
 export default function PricesView({ days, outlook }: { days: MarketDay[]; outlook: OutlookMonth[] }) {
   const [range, setRange] = useState<RangeId>("1y");
+  const [tipOff, setTipOff] = useState(false);
 
   const rows: Row[] = useMemo(() => {
     const r = RANGES.find((x) => x.id === range)!;
@@ -59,18 +60,23 @@ export default function PricesView({ days, outlook }: { days: MarketDay[]; outlo
   const lastOf = (k: "brent" | "wti" | "spread") => [...rows].reverse().find((r) => r[k] != null)?.[k] ?? null;
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-5 py-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    // Touch: lifting the finger hides the tooltip and its line (a mouse leaving the chart does that already)
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-3 pb-6 md:px-5"
+         onTouchStart={() => setTipOff(false)} onTouchEnd={() => setTipOff(true)}>
+      {/* The period stays in view under the site header while the charts scroll */}
+      <div className="sticky top-[45px] z-10 -mx-3 flex flex-wrap items-center justify-between gap-3 bg-zinc-950 px-3 py-3 md:-mx-5 md:px-5">
         <p className="text-sm text-zinc-400">Last close {day(last.date)}</p>
         <ToggleGroup value={[range]} variant="outline" size="sm" onValueChange={(v) => v[0] && setRange(v[0] as RangeId)}>
-          {RANGES.map((r) => <ToggleGroupItem key={r.id} value={r.id}>{r.label}</ToggleGroupItem>)}
+          {RANGES.map((r) => <ToggleGroupItem key={r.id} value={r.id} aria-label={r.label}>
+            <span className="md:hidden">{r.short}</span><span className="max-md:hidden">{r.label}</span>
+          </ToggleGroupItem>)}
         </ToggleGroup>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-3 gap-2 md:gap-3">
         <Stat label="Brent" unit="$ per barrel" now={lastOf("brent")} then={firstOf("brent")} since={first.date} />
         <Stat label="WTI" unit="$ per barrel" now={lastOf("wti")} then={firstOf("wti")} since={first.date} />
-        <Stat label="Brent minus WTI" unit="$ per barrel" now={lastOf("spread")} then={firstOf("spread")} since={first.date} />
+        <Stat label="Brent minus WTI" short="Brent − WTI" unit="$ per barrel" now={lastOf("spread")} then={firstOf("spread")} since={first.date} />
       </div>
 
       <Panel tall title="Brent and WTI" note="Front-month futures, $ per barrel. Brent is the benchmark for crude shipped by sea; WTI for crude delivered inland in the United States.">
@@ -78,10 +84,10 @@ export default function PricesView({ days, outlook }: { days: MarketDay[]; outlo
           <CartesianGrid vertical={false} stroke={GRID} />
           <XAxis dataKey="date" tickFormatter={month} minTickGap={40} tick={AXIS} axisLine={false} tickLine={false} />
           <YAxis domain={["auto", "auto"]} tickFormatter={(v: number) => `$${v}`} tick={AXIS} axisLine={false} tickLine={false} width={44} />
-          <Tooltip contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} labelFormatter={(l) => day(String(l))} formatter={(v) => usd(Number(v))} />
+          <Tooltip active={tipOff ? false : undefined} contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} labelFormatter={(l) => day(String(l))} formatter={(v) => usd(Number(v))} />
           <Legend wrapperStyle={{ fontSize: 12 }} />
-          <Line dataKey="brent" name="Brent" stroke={BLUE} strokeWidth={2} dot={false} connectNulls animationDuration={ANIM} />
-          <Line dataKey="wti" name="WTI" stroke={ORANGE} strokeWidth={2} dot={false} connectNulls animationDuration={ANIM} />
+          <Line dataKey="brent" name="Brent" stroke={BLUE} strokeWidth={2} dot={false} activeDot={tipOff ? false : undefined} connectNulls animationDuration={ANIM} />
+          <Line dataKey="wti" name="WTI" stroke={ORANGE} strokeWidth={2} dot={false} activeDot={tipOff ? false : undefined} connectNulls animationDuration={ANIM} />
         </LineChart>
       </Panel>
 
@@ -97,8 +103,8 @@ export default function PricesView({ days, outlook }: { days: MarketDay[]; outlo
           <XAxis dataKey="date" tickFormatter={month} minTickGap={40} tick={AXIS} axisLine={false} tickLine={false} />
           <YAxis domain={["auto", "auto"]} tickFormatter={(v: number) => `$${v}`} tick={AXIS} axisLine={false} tickLine={false} width={44} />
           <ReferenceLine y={0} stroke={GUIDE} />
-          <Tooltip contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} labelFormatter={(l) => day(String(l))} formatter={(v) => usd(Number(v))} />
-          <Line dataKey="spread" name="Brent minus WTI" stroke={BLUE} strokeWidth={2} dot={false} connectNulls animationDuration={ANIM} />
+          <Tooltip active={tipOff ? false : undefined} contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} labelFormatter={(l) => day(String(l))} formatter={(v) => usd(Number(v))} />
+          <Line dataKey="spread" name="Brent minus WTI" stroke={BLUE} strokeWidth={2} dot={false} activeDot={tipOff ? false : undefined} connectNulls animationDuration={ANIM} />
         </LineChart>
       </Panel>
 
@@ -109,33 +115,34 @@ export default function PricesView({ days, outlook }: { days: MarketDay[]; outlo
           <XAxis dataKey="date" tickFormatter={month} minTickGap={40} tick={AXIS} axisLine={false} tickLine={false} />
           <YAxis domain={["auto", "auto"]} tick={AXIS} axisLine={false} tickLine={false} width={44} />
           <ReferenceLine y={100} stroke={GUIDE} />
-          <Tooltip contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} labelFormatter={(l) => day(String(l))} formatter={(v) => Number(v).toFixed(0)} />
+          <Tooltip active={tipOff ? false : undefined} contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} labelFormatter={(l) => day(String(l))} formatter={(v) => Number(v).toFixed(0)} />
           <Legend wrapperStyle={{ fontSize: 12 }} />
-          <Line dataKey="froI" name="Frontline (FRO)" stroke={BLUE} strokeWidth={2} dot={false} connectNulls animationDuration={ANIM} />
-          <Line dataKey="dhtI" name="DHT Holdings (DHT)" stroke={ORANGE} strokeWidth={2} dot={false} connectNulls animationDuration={ANIM} />
-          <Line dataKey="inswI" name="International Seaways (INSW)" stroke={AQUA} strokeWidth={2} dot={false} connectNulls animationDuration={ANIM} />
+          <Line dataKey="froI" name="Frontline (FRO)" stroke={BLUE} strokeWidth={2} dot={false} activeDot={tipOff ? false : undefined} connectNulls animationDuration={ANIM} />
+          <Line dataKey="dhtI" name="DHT Holdings (DHT)" stroke={ORANGE} strokeWidth={2} dot={false} activeDot={tipOff ? false : undefined} connectNulls animationDuration={ANIM} />
+          <Line dataKey="inswI" name="International Seaways (INSW)" stroke={AQUA} strokeWidth={2} dot={false} activeDot={tipOff ? false : undefined} connectNulls animationDuration={ANIM} />
         </LineChart>
       </Panel>
         </div>
       </section>
 
-      <Outlook months={outlook} />
+      <Outlook months={outlook} tipOff={tipOff} />
     </div>
   );
 }
 
-function Stat({ label, unit, now, then, since }: {
-  label: string; unit: string; now: number | null; then: number | null; since: string;
+function Stat({ label, short, unit, now, then, since }: {
+  label: string; short?: string; unit: string; now: number | null; then: number | null; since: string;
 }) {
   const change = now != null && then != null ? now - then : null;
   return (
-    <div className="rounded-lg border border-white/10 bg-zinc-900/60 p-4">
-      <div className="text-xs text-zinc-400">{label}</div>
-      <div className="mt-1 text-2xl font-semibold tabular-nums">{now != null ? usd(now) : "–"}</div>
+    <div className="rounded-lg border border-white/10 bg-zinc-900/60 p-2.5 md:p-4">
+      {/* Phones: a short label, so all three stay on one line and the numbers line up */}
+      <div className="truncate text-xs text-zinc-400">{short ? <><span className="md:hidden">{short}</span><span className="max-md:hidden">{label}</span></> : label}</div>
+      <div className="mt-1 text-lg font-semibold tabular-nums md:text-2xl">{now != null ? usd(now) : "–"}</div>
       <div className="text-xs text-dim">{unit}</div>
       {change != null && (
-        <div className="mt-2 text-xs text-zinc-400">
-          {change >= 0 ? "+" : "−"}{usd(Math.abs(change))} since {day(since)}
+        <div className="mt-2 text-[11px] text-zinc-400 md:text-xs">
+          {change >= 0 ? "+" : "−"}{usd(Math.abs(change))} <span className="max-md:block">since {day(since)}</span>
         </div>
       )}
     </div>
@@ -149,7 +156,7 @@ function Panel({ title, note, tall, children }: {
     <section className="rounded-lg border border-white/10 bg-zinc-900/40 p-4">
       <h2 className="text-sm font-medium">{title}</h2>
       <p className="mt-0.5 text-xs text-dim">{note}</p>
-      <div className={tall ? "mt-3 h-80" : "mt-3 h-64"}>
+      <div className={`touch-pan-y ${tall ? "mt-3 h-80" : "mt-3 h-64"}`}>
         <ResponsiveContainer width="100%" height="100%">{children}</ResponsiveContainer>
       </div>
     </section>
@@ -157,7 +164,7 @@ function Panel({ title, note, tall, children }: {
 }
 
 // EIA monthly averages: solid = history, dashed = forecast; the last history month starts the dashes
-function Outlook({ months }: { months: OutlookMonth[] }) {
+function Outlook({ months, tipOff }: { months: OutlookMonth[]; tipOff: boolean }) {
   const shown = months.filter((m) => m.month >= "2025-01");
   const lastHist = shown.filter((m) => !m.forecast).at(-1)?.month;
   const data = shown.map((m) => ({
@@ -178,13 +185,13 @@ function Outlook({ months }: { months: OutlookMonth[] }) {
         <XAxis dataKey="month" tickFormatter={mon} minTickGap={30} tick={AXIS} axisLine={false} tickLine={false} />
         <YAxis domain={["auto", "auto"]} tickFormatter={(v: number) => `$${v}`} tick={AXIS} axisLine={false} tickLine={false} width={44} />
         {lastHist && <ReferenceLine x={lastHist} stroke={GUIDE} strokeDasharray="2 2" />}
-        <Tooltip contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} labelFormatter={(l) => label(String(l))}
+        <Tooltip active={tipOff ? false : undefined} contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} labelFormatter={(l) => label(String(l))}
                  formatter={(v, n) => [usd(Number(v)), String(n)]} />
         <Legend wrapperStyle={{ fontSize: 12 }} />
-        <Line dataKey="brentH" name="Brent" stroke={BLUE} strokeWidth={2} dot={false} animationDuration={ANIM} />
-        <Line dataKey="wtiH" name="WTI" stroke={ORANGE} strokeWidth={2} dot={false} animationDuration={ANIM} />
-        <Line dataKey="brentF" name="Brent forecast" stroke={BLUE} strokeWidth={2} strokeDasharray="5 4" dot={false} legendType="none" animationDuration={ANIM} />
-        <Line dataKey="wtiF" name="WTI forecast" stroke={ORANGE} strokeWidth={2} strokeDasharray="5 4" dot={false} legendType="none" animationDuration={ANIM} />
+        <Line dataKey="brentH" name="Brent" stroke={BLUE} strokeWidth={2} dot={false} activeDot={tipOff ? false : undefined} animationDuration={ANIM} />
+        <Line dataKey="wtiH" name="WTI" stroke={ORANGE} strokeWidth={2} dot={false} activeDot={tipOff ? false : undefined} animationDuration={ANIM} />
+        <Line dataKey="brentF" name="Brent forecast" stroke={BLUE} strokeWidth={2} strokeDasharray="5 4" dot={false} activeDot={tipOff ? false : undefined} legendType="none" animationDuration={ANIM} />
+        <Line dataKey="wtiF" name="WTI forecast" stroke={ORANGE} strokeWidth={2} strokeDasharray="5 4" dot={false} activeDot={tipOff ? false : undefined} legendType="none" animationDuration={ANIM} />
       </LineChart>
     </Panel>
   );

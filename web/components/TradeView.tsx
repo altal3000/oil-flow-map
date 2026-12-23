@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Bar, BarChart, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { ChevronLeft } from "lucide-react";
 import { rank } from "@/components/TradeTable";
+import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { Country, Flow } from "@/lib/data";
 
@@ -30,23 +32,20 @@ export default function TradeView({ years, countries, initialYear, initialFlows 
   const pick = (iso3: string, side: "out" | "in") =>
     setPicked((c) => (c?.iso3 === iso3 && c.side === side ? null : { iso3, side }));
 
+  const narrow = useNarrow();
+  if (narrow) return <PhoneTrade years={years} year={year} onYear={setYear} flows={flows} names={names} />;
+
   return (
     // A click anywhere but on a bar clears the selection
     <div className="flex-1" onClick={(e) => { if (!(e.target as Element).closest(".recharts-bar-rectangle")) setPicked(null); }}>
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-5 py-6">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-3 py-6 md:px-5">
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm text-zinc-400">
           Million tonnes of crude oil, top {TOP} countries.{" "}
           {picked ? <button onClick={() => setPicked(null)} className="underline hover:text-zinc-200">Clear selection</button>
                   : "Click a bar to see its partners in the other chart."}
         </p>
-        <Select items={Object.fromEntries(years.map((y) => [y, String(y)]))}
-                value={String(year)} onValueChange={(v) => v && setYear(Number(v))}>
-          <SelectTrigger size="sm" className="w-28"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            {[...years].reverse().map((y) => <SelectItem key={y} value={String(y)}>{y}</SelectItem>)}
-          </SelectContent>
-        </Select>
+        <YearPick years={years} year={year} onYear={setYear} />
       </div>
       {!flows ? <p className="text-sm text-dim">Loading…</p> : (
         <div className="grid gap-6 md:grid-cols-2">
@@ -58,6 +57,110 @@ export default function TradeView({ years, countries, initialYear, initialFlows 
     </div>
   );
 }
+
+function YearPick({ years, year, onYear }: { years: number[]; year: number; onYear: (y: number) => void }) {
+  return (
+    <Select items={Object.fromEntries(years.map((y) => [y, String(y)]))}
+            value={String(year)} onValueChange={(v) => v && onYear(Number(v))}>
+      <SelectTrigger size="sm" className="w-28"><SelectValue /></SelectTrigger>
+      <SelectContent>
+        {[...years].reverse().map((y) => <SelectItem key={y} value={String(y)}>{y}</SelectItem>)}
+      </SelectContent>
+    </Select>
+  );
+}
+
+/** Phones: one ranking at a time. A tapped country moves to the top, with its partners below it. */
+function PhoneTrade({ years, year, onYear, flows, names }: {
+  years: number[]; year: number; onYear: (y: number) => void; flows: Flow[] | undefined; names: Record<string, string>;
+}) {
+  const [side, setSide] = useState<"out" | "in">("out");
+  const [picked, setPicked] = useState<string | null>(null);
+  const color = side === "out" ? OUT : IN, partnerColor = side === "out" ? IN : OUT;
+  const all = flows ? rank(flows, side, null) : [];
+  const total = all.reduce((t, r) => t + r.mt, 0);
+  const top = all.slice(0, TOP);
+  const max = top[0]?.mt ?? 1;
+  const own = all.find((r) => r.iso3 === picked);
+  // The picked country's partners: who buys its crude, or who sells to it
+  const partners = !flows || !picked ? [] : Object.entries(flows
+    .filter((f) => (side === "out" ? f.from === picked : f.to === picked))
+    .reduce<Record<string, number>>((m, f) => {
+      const k = side === "out" ? f.to : f.from;
+      m[k] = (m[k] ?? 0) + f.volumeMt;
+      return m;
+    }, {}))
+    .map(([iso3, mt]) => ({ iso3, mt })).sort((a, b) => b.mt - a.mt).slice(0, 10);
+  const name = (iso3: string) => names[iso3] ?? iso3;
+  // A partner tapped: it becomes the picked country on the other side
+  const flip = (iso3: string) => { setSide(side === "out" ? "in" : "out"); setPicked(iso3); };
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-4 px-3 py-4">
+      <div className="flex items-center justify-between gap-3">
+        <div className="grid grid-cols-2 rounded-md border border-white/10 p-0.5 text-sm">
+          {(["out", "in"] as const).map((s) => (
+            <button key={s} onClick={() => { setSide(s); setPicked(null); }}
+                    className={`min-h-9 rounded px-3 ${side === s ? "bg-white/10 text-zinc-100" : "text-zinc-400"}`}>
+              {s === "out" ? "Exporters" : "Importers"}
+            </button>
+          ))}
+        </div>
+        <YearPick years={years} year={year} onYear={onYear} />
+      </div>
+
+      {!flows ? <p className="text-sm text-dim">Loading…</p> : !own ? (
+        <section className="flex min-h-0 flex-1 flex-col">
+          <p className="mb-2 text-xs text-dim">
+            Million tonnes of crude · world total {total.toFixed(0)} · tap a country for its {side === "out" ? "buyers" : "suppliers"}
+          </p>
+          {top.map((r) => (
+            <BarRow key={r.iso3} label={name(r.iso3)} mt={r.mt} max={max} color={color} onClick={() => setPicked(r.iso3)} />
+          ))}
+        </section>
+      ) : (
+        <section className="flex min-h-0 flex-1 flex-col">
+          <Button variant="outline" size="sm" onClick={() => setPicked(null)} className="mb-3 self-start pl-1.5">
+            <ChevronLeft /> Top {side === "out" ? "exporters" : "importers"}
+          </Button>
+          <BarRow label={name(own.iso3)} mt={own.mt} max={own.mt} color={color} strong
+                  note={`${(100 * own.mt / total).toFixed(0)}% of world ${side === "out" ? "exports" : "imports"}`} />
+          <p className="mt-4 mb-1 text-xs text-dim">
+            {side === "out" ? "Its top buyers" : "Its top suppliers"}, million tonnes · tap one to see its side
+          </p>
+          {partners.length === 0
+            ? <p className="text-xs text-dim">No partners reported.</p>
+            : partners.map((r) => (
+                <BarRow key={r.iso3} label={name(r.iso3)} mt={r.mt} max={own.mt} color={partnerColor} onClick={() => flip(r.iso3)} />
+              ))}
+        </section>
+      )}
+    </div>
+  );
+}
+
+/** One country as a row: name, a bar scaled to max, the value. */
+function BarRow({ label, mt, max, color, onClick, strong, note }: {
+  label: string; mt: number; max: number; color: string; onClick?: () => void; strong?: boolean; note?: string;
+}) {
+  return (
+    <button onClick={onClick} disabled={!onClick}
+            className="grid min-h-8 max-h-12 flex-1 grid-cols-[6.5rem_1fr_2.5rem] items-center gap-2 rounded text-left text-sm enabled:active:bg-white/5">
+      <span className={`line-clamp-2 leading-tight ${strong ? "font-semibold text-zinc-100" : "text-zinc-300"}`}>{label}</span>
+      <span className="flex flex-col gap-0.5">
+        <span className="h-5 rounded-r-sm" style={{ width: `${Math.max(1, (100 * mt) / max)}%`, background: color }} />
+        {note && <span className="text-[11px] text-dim">{note}</span>}
+      </span>
+      <span className="text-right text-xs tabular-nums text-zinc-400">{mt.toFixed(mt < 10 ? 1 : 0)}</span>
+    </button>
+  );
+}
+
+// Phones get their own layout
+const NARROW = "(max-width: 767px)";
+const useNarrow = () => useSyncExternalStore(
+  (cb) => { const m = matchMedia(NARROW); m.addEventListener("change", cb); return () => m.removeEventListener("change", cb); },
+  () => matchMedia(NARROW).matches, () => false);
 
 function Ranking({ title, color, flows, side, names, year, picked, onPick }: {
   title: string; color: string; flows: Flow[]; side: "out" | "in"; names: Record<string, string>; year: number;
@@ -77,7 +180,7 @@ function Ranking({ title, color, flows, side, names, year, picked, onPick }: {
   });
   const otherName = other ? names[other] ?? other : null;
   return (
-    <section className="rounded-lg border border-white/10 bg-zinc-900/40 p-4">
+    <section className="rounded-lg border border-white/10 bg-zinc-900/40 p-3 md:p-4">
       <h2 className="text-sm font-medium">{title}, {year}</h2>
       <p className="mt-0.5 text-xs text-dim">
         {otherName

@@ -15,20 +15,21 @@ const TABS = [
 export default function SiteHeader({ children }: { children?: React.ReactNode }) {
   const path = usePathname();
   return (
-    <header className="sticky top-0 z-20 flex items-center justify-between gap-4 border-b border-white/10 bg-zinc-950 px-5 py-2">
-      <div className="flex items-center gap-10">
-        <h1 className="text-sm font-semibold tracking-wide">Oil Flow Map</h1>
-        <nav className="flex gap-1">
+    <header className="sticky top-0 z-20 flex items-center justify-between gap-4 border-b border-white/10 bg-zinc-950 px-3 py-2 md:px-5">
+      {/* Phones: title left, tabs right; on a very narrow screen the tabs wrap under the title */}
+      <div className="flex flex-1 flex-wrap items-center justify-between gap-x-6 gap-y-1 md:flex-none md:justify-start md:gap-10">
+        <h1 className="shrink-0 whitespace-nowrap text-sm font-semibold tracking-wide">Oil Flow Map</h1>
+        <nav className="flex gap-0.5 md:gap-1">
           {TABS.map((t) => (
             <Link key={t.href} href={t.href}
-                  className={cn("rounded-md px-3 py-1 text-sm",
+                  className={cn("shrink-0 rounded-md px-2 py-1 text-sm md:px-3",
                     path === t.href ? "bg-white/10 text-zinc-100" : "text-zinc-400 hover:text-zinc-200")}>
               {t.label}
             </Link>
           ))}
         </nav>
       </div>
-      {children && <span className="text-xs text-dim">{children}</span>}
+      {children && <span className="text-xs text-dim max-md:hidden">{children}</span>}
     </header>
   );
 }

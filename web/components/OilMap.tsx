@@ -8,8 +8,8 @@ import { MapboxOverlay, type MapboxOverlayProps } from "@deck.gl/mapbox";
 import { GeoJsonLayer, IconLayer, ScatterplotLayer } from "@deck.gl/layers";
 import { PathStyleExtension, type PathStyleExtensionProps } from "@deck.gl/extensions";
 import type { Layer, PickingInfo } from "@deck.gl/core";
-import type { Feature, Geometry } from "geojson";
-import { setWorkerUrl } from "maplibre-gl";
+import type { Feature, FeatureCollection, Geometry } from "geojson";
+import { setWorkerUrl, type Map as MaplibreMap } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { Chokepoint, Port, Refinery, Status } from "@/lib/data";
 
@@ -50,6 +50,17 @@ type PipeProps = { id: string; name: string; capacity_bpd: number | null; countr
 const DASHED = new PathStyleExtension({ dash: true });
 const PIPES_URL = "/geo/pipelines.geojson";
 const WORLD = { longitude: 40, latitude: 22, zoom: 1.6 };   // the starting view
+const MOBILE = 768;
+// Touch screens have no hover: a tap would leave a highlight or tooltip on the last thing tapped
+const canHover = typeof window !== "undefined" && window.matchMedia("(hover: hover)").matches;   // below this width the panel is a sheet at the bottom
+
+/** Map padding that keeps clear of the panel: a column on the left, or on phones the drawer at the bottom. */
+function panelPad(w: number, h: number) {
+  return w < MOBILE   // centred in the map left above the drawer
+    ? { top: 20, bottom: h * 0.5 + 20, left: 20, right: 20 }
+    : { top: Math.min(40, h * 0.1), bottom: Math.min(40, h * 0.1),
+        left: Math.min(420, w * 0.4), right: Math.min(60, w * 0.08) };
+}
 const COUNTRY_ZOOM = 4;       // standard zoom for a selected country (lower if it does not fit)
 const CHOKEPOINT_ZOOM = 5;
 const PORT_ZOOM = 6;
@@ -57,14 +68,24 @@ const HIT_PAD = 16;     // px added around thin lines so they are easy to hover
 
 // deck.gl layers belong to one Deck. The overlay builds a new Deck whenever it is re-added
 // (React Strict Mode, or the page coming back from hiding), so hand that Deck fresh copies.
-function DeckOverlay(props: MapboxOverlayProps) {
-  const latest = useRef(props);
-  useLayoutEffect(() => { latest.current = props; });
+// onDrawn: after the overlay is (re)added, its first frame with every layer loaded
+function DeckOverlay({ onDrawn, ...props }: MapboxOverlayProps & { onDrawn?: () => void }) {
+  const latest = useRef({ props, onDrawn });
+  useLayoutEffect(() => { latest.current = { props, onDrawn }; });
   const overlay = useControl(() => new MapboxOverlay({ ...props, layers: [] }));
   // Runs right after useControl adds the overlay (its effect is declared first), on every (re)add
   useEffect(() => {
-    const p = latest.current;
-    overlay.setProps({ ...p, layers: (p.layers ?? []).map((l) => (l as Layer).clone({})) });
+    const p = latest.current.props;
+    let drawnOnce = false;
+    overlay.setProps({
+      ...p, layers: (p.layers ?? []).map((l) => (l as Layer).clone({})),
+      onAfterRender: () => {
+        const deck = (overlay as unknown as { _deck?: { layerManager?: { getLayers: () => { isLoaded: boolean }[] } } })._deck;
+        if (drawnOnce || deck?.layerManager?.getLayers().some((l) => !l.isLoaded)) return;
+        drawnOnce = true;
+        requestAnimationFrame(() => latest.current.onDrawn?.());
+      },
+    });
   }, [overlay]);
   overlay.setProps(props);
   return null;
@@ -99,18 +120,36 @@ type Hover = { x: number; y: number; chokepoint?: Chokepoint; country?: string; 
                pipe?: PipeProps; port?: Port; refinery?: Refinery };
 type CountryFeature = { properties: { iso3: string; name: string } };
 
+// Kept for the whole visit: coming back to the map tab reuses the map and its data instead of loading again
+let GEO: { countries: FeatureCollection; pipes: FeatureCollection } | null = null;
+let drawn = false;
+
 export default function OilMap(p: Props) {
   const [hover, setHover] = useState<Hover | null>(null);
-  // Next.js hides this page (React Activity) on navigating away, which destroys the map;
-  // a new key on return builds a fresh map instead of reattaching layers to the dead one.
+  const [ready, setReady] = useState(drawn);   // the first time, shown once the first view is drawn
+  const [geo, setGeo] = useState(GEO);
+  const box = useRef<HTMLDivElement>(null);
+  // Hidden before the first paint, on mount and on coming back to the tab (layout effects run again then);
+  // shown when the overlay has drawn every layer
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    Object.assign(el.style, { transition: "none", opacity: "0" });
+    const t = setTimeout(() => Object.assign(el.style, { transition: "", opacity: "" }), 1500);   // never stay hidden
+    return () => clearTimeout(t);
+  }, []);
+  useEffect(() => {
+    if (GEO) return;
+    Promise.all([fetch("/geo/countries.geojson").then((r) => r.json()), fetch(PIPES_URL).then((r) => r.json())])
+      .then(([countries, pipes]) => { GEO = { countries, pipes }; setGeo(GEO); });
+  }, []);
+  // Next.js hides this page (React Activity) on navigating away, which takes the map down;
+  // a new key on return mounts it again, and reuseMaps hands it the same map, already drawn.
   const [mapKey, setMapKey] = useState(0);
   useEffect(() => () => setMapKey((k) => k + 1), []);
   // Zoom to a newly selected country (its main landmass) or chokepoint
   const mapRef = useRef<MapRef>(null);
-  const [bounds, setBounds] = useState<Record<string, [number, number, number, number]> | null>(null);
-  useEffect(() => {
-    fetch("/geo/countries.geojson").then((r) => r.json()).then((g) => setBounds(mainBounds(g)));
-  }, []);
+  const bounds = useMemo(() => geo && mainBounds(geo.countries as unknown as Parameters<typeof mainBounds>[0]), [geo]);
   const cp = p.chokepoints.find((c) => c.id === p.selectedChokepoint);
   const cpLon = cp?.lon, cpLat = cp?.lat;
   const portLon = p.selectedPort?.lon, portLat = p.selectedPort?.lat;
@@ -119,8 +158,7 @@ export default function OilMap(p: Props) {
     if (!map) return;
     // Keep clear of the panel column, but never more than the map has room for
     const { clientWidth: w, clientHeight: h } = map.getContainer();
-    const pad = { top: Math.min(40, h * 0.1), bottom: Math.min(40, h * 0.1),
-                  left: Math.min(420, w * 0.4), right: Math.min(60, w * 0.08) };   // panel column on the left
+    const pad = panelPad(w, h);
     // Same framing from any position: a standard zoom, centred in the map area beside the panel.
     // A country too big for that zoom is zoomed out just enough to fit.
     if (portLon != null && portLat != null) {
@@ -129,8 +167,8 @@ export default function OilMap(p: Props) {
       map.flyTo({ center: [cpLon, cpLat], zoom: CHOKEPOINT_ZOOM, padding: pad, duration: 900 });
     } else if (p.selectedCountry && bounds?.[p.selectedCountry]) {
       const [w0, s0, e0, n0] = bounds[p.selectedCountry];
-      const fit = map.cameraForBounds([[w0, s0], [e0, n0]], { padding: pad })?.zoom ?? 2;
-      map.flyTo({ center: [(w0 + e0) / 2, (s0 + n0) / 2], zoom: Math.min(COUNTRY_ZOOM, fit), padding: pad, duration: 900 });
+      // MapLibre's own fit: centred as drawn (the Mercator middle, not the average latitude)
+      map.fitBounds([[w0, s0], [e0, n0]], { padding: pad, maxZoom: COUNTRY_ZOOM, duration: 900 });
     } else if (p.selectedCountry) {
       const pt = (countryPoints as Record<string, number[]>)[p.selectedCountry];
       if (pt) map.flyTo({ center: [pt[0], pt[1]], zoom: COUNTRY_ZOOM, padding: pad, duration: 900 });
@@ -139,7 +177,7 @@ export default function OilMap(p: Props) {
 
   // A panel closed: back to the starting world view, as a click on the sea does
   useEffect(() => {
-    if (p.zoomOut) mapRef.current?.flyTo({ ...WORLD, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 900 });
+    if (p.zoomOut) mapRef.current?.flyTo({ center: [WORLD.longitude, WORLD.latitude], zoom: WORLD.zoom, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 900 });
   }, [p.zoomOut]);
 
   // "Show all partners": fit the country and every partner, the short way round the globe
@@ -156,8 +194,7 @@ export default function OilMap(p: Props) {
     const dLon = Math.max(...pts.map((q) => { const d = Math.abs(q[0] - cx) % 360; return d > 180 ? 360 - d : d; }));
     const dLat = Math.max(...pts.map((q) => Math.abs(q[1] - cy)));
     const { clientWidth: w, clientHeight: h } = map.getContainer();
-    const pad = { top: Math.min(40, h * 0.1), bottom: Math.min(40, h * 0.1),
-                  left: Math.min(420, w * 0.4), right: Math.min(60, w * 0.08) };
+    const pad = panelPad(w, h);
     const box: [[number, number], [number, number]] =
       [[cx - dLon, Math.max(-85, cy - dLat)], [cx + dLon, Math.min(85, cy + dLat)]];
     const cam = map.cameraForBounds(box, { padding: pad, maxZoom: COUNTRY_ZOOM });
@@ -165,6 +202,33 @@ export default function OilMap(p: Props) {
     map.flyTo({ center: [cx, cy],
                 zoom: Math.max(WORLD.zoom, cam?.zoom ?? WORLD.zoom), padding: pad, duration: 900 });
   }, [p.showAllPartners]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // Set up the map once, and show it once it is drawn. A map coming back (reuseMaps, or the double mount
+  // in development) may have loaded already, so check its state instead of waiting for its load event.
+  // Called from onLoad and from the effect below: whichever sees the map first
+  const init = (map: MaplibreMap | undefined) => {
+    if (!map) return;
+    const setup = () => {
+      if (map.getContainer().classList.contains("map-set-up")) return;
+      map.getContainer().classList.add("map-set-up");
+      map.getStyle().layers.forEach(({ id }) => {
+        if (!KEEP_LAYERS.has(id)) map.setLayoutProperty(id, "visibility", "none");
+        // Borders and coasts at about 3:1 against land (the style's own grey is 1.75:1)
+        if (id.startsWith("boundary_country")) map.setPaintProperty(id, "line-color", "rgb(100,100,100)");
+      });
+      // Credits start folded behind the (i) button; MapLibre opens them until the first drag
+      // (on narrow screens it opens them again on resize, so fold them then too)
+      const fold = () => map.getContainer().querySelector(".maplibregl-compact")
+        ?.classList.remove("maplibregl-compact-show");
+      fold();
+      map.on("data", fold);                            // it opens them as the credits arrive with the data
+      map.once("idle", () => { fold(); map.off("data", fold); map.getContainer().classList.add("credits-ready"); });
+      map.on("resize", fold);
+    };
+    const show = () => { drawn = true; setReady(true); };
+    if (map.isStyleLoaded()) setup(); else map.once("load", setup);
+    if (map.loaded()) show(); else map.once("idle", show);
+  };
+  useEffect(() => init(mapRef.current?.getMap()), [mapKey]);
   const [view, setView] = useState<Partial<ViewState>>(WORLD);  // kept for the rebuilt map
   const cpName = useMemo(
     () => Object.fromEntries(p.chokepoints.map((c) => [c.id, c.name])), [p.chokepoints]);
@@ -176,7 +240,7 @@ export default function OilMap(p: Props) {
     return [
       new GeoJsonLayer<CountryFeature["properties"]>({
         id: "countries",
-        data: "/geo/countries.geojson",            // Natural Earth 1:110m (public domain)
+        data: geo?.countries ?? [],                // Natural Earth 1:110m (public domain)
         filled: true,
         stroked: true,
         getFillColor: (f) => {
@@ -200,16 +264,26 @@ export default function OilMap(p: Props) {
         },
         lineWidthMinPixels: 1,
         pickable: true,
-        autoHighlight: true,
+        autoHighlight: canHover,
         highlightColor: [255, 255, 255, 25],
-        onHover: (i: PickingInfo<CountryFeature>) =>
+        onHover: !canHover ? undefined : (i: PickingInfo<CountryFeature>) =>
           setHover(i.object ? { x: i.x, y: i.y, country: i.object.properties.name, iso3: i.object.properties.iso3 } : null),
-        onClick: (i: PickingInfo<CountryFeature>) => { if (i.object) p.onCountryClick(i.object.properties.iso3); },
+        onClick: (i: PickingInfo<CountryFeature>) => {
+          if (!i.object) return;
+          const { iso3, name } = i.object.properties;
+          // Phones, world trade on: the first tap shows the country's numbers, a second tap opens it
+          if (!canHover && p.partners?.world && hover?.iso3 !== iso3) {
+            setHover({ x: i.x, y: i.y, country: name, iso3 });
+            return;
+          }
+          setHover(null);
+          p.onCountryClick(iso3);
+        },
         updateTriggers: { getFillColor: [p.selectedCountry, p.shading, p.partners], getLineColor: [p.selectedCountry, p.shading, p.partners] },
       }),
       new GeoJsonLayer<PipeProps, PathStyleExtensionProps<Feature<Geometry, PipeProps>>>({
         id: "pipelines",
-        data: PIPES_URL,                           // GEM Global Oil Infrastructure Tracker
+        data: geo?.pipes ?? [],                    // GEM Global Oil Infrastructure Tracker
         visible: p.showPipelines,
         stroked: true,
         filled: false,
@@ -223,7 +297,7 @@ export default function OilMap(p: Props) {
       }),
       new GeoJsonLayer<PipeProps>({               // invisible, wider band: easy to hover
         id: "pipelines-hit",
-        data: PIPES_URL,
+        data: geo?.pipes ?? [],
         visible: p.showPipelines,
         stroked: true,
         filled: false,
@@ -231,8 +305,11 @@ export default function OilMap(p: Props) {
         getLineWidth: (f) => pipeWidth(f) + HIT_PAD,
         lineWidthUnits: "pixels",
         pickable: true,
-        onHover: (i: PickingInfo<{ properties: PipeProps }>) =>
+        onHover: !canHover ? undefined : (i: PickingInfo<{ properties: PipeProps }>) =>
           setHover(i.object ? { x: i.x, y: i.y, pipe: i.object.properties } : null),
+        onClick: (i: PickingInfo<{ properties: PipeProps }>) => {   // touch screens: a tap shows it
+          if (i.object) setHover({ x: i.x, y: i.y, pipe: i.object.properties });
+        },
       }),
       new IconLayer<Refinery>({
         id: "refineries",
@@ -244,9 +321,10 @@ export default function OilMap(p: Props) {
         sizeUnits: "pixels",
         getColor: [...REFINERY_COLOR, 220],
         pickable: true,
-        autoHighlight: true,
+        autoHighlight: canHover,
         highlightColor: [255, 255, 255, 230],
-        onHover: (i: PickingInfo<Refinery>) => setHover(i.object ? { x: i.x, y: i.y, refinery: i.object } : null),
+        onHover: !canHover ? undefined : (i: PickingInfo<Refinery>) => setHover(i.object ? { x: i.x, y: i.y, refinery: i.object } : null),
+        onClick: (i: PickingInfo<Refinery>) => { if (i.object) setHover({ x: i.x, y: i.y, refinery: i.object }); },
       }),
       new ScatterplotLayer<Port>({
         id: "ports",
@@ -263,9 +341,9 @@ export default function OilMap(p: Props) {
         lineWidthUnits: "pixels",
         stroked: true,
         pickable: true,
-        autoHighlight: true,
+        autoHighlight: canHover,
         highlightColor: [255, 255, 255, 255],
-        onHover: (i: PickingInfo<Port>) => setHover(i.object ? { x: i.x, y: i.y, port: i.object } : null),
+        onHover: !canHover ? undefined : (i: PickingInfo<Port>) => setHover(i.object ? { x: i.x, y: i.y, port: i.object } : null),
       }),
       new ScatterplotLayer<Chokepoint>({
         id: "chokepoints",
@@ -280,7 +358,7 @@ export default function OilMap(p: Props) {
         lineWidthUnits: "pixels",
         stroked: true,
         pickable: true,
-        onHover: (i: PickingInfo<Chokepoint>) =>
+        onHover: !canHover ? undefined : (i: PickingInfo<Chokepoint>) =>
           setHover(i.object ? { x: i.x, y: i.y, chokepoint: i.object } : null),
         onClick: (i: PickingInfo<Chokepoint>) => { if (i.object) p.onChokepointClick(i.object.id); },
         updateTriggers: { getLineColor: p.selectedChokepoint, getLineWidth: p.selectedChokepoint },
@@ -290,42 +368,40 @@ export default function OilMap(p: Props) {
 
   return (
     <div className="relative h-full w-full" onMouseLeave={() => setHover(null)}>
+      {/* Coming back to the tab the overlay is rebuilt: the box hides until it has drawn, so nothing pops in */}
+      <div ref={box} className="absolute inset-0 transition-opacity duration-150">
       <Map
         ref={mapRef}
         key={mapKey}
+        reuseMaps
+        onLoad={(e) => init(e.target)}
         initialViewState={view}
         onMoveEnd={(e) => setView(e.viewState)}
         mapStyle={STYLE}
         attributionControl={{ compact: true, customAttribution: ATTRIBUTION }}
-        style={{ width: "100%", height: "100%" }}
+        style={{ width: "100%", height: "100%", opacity: ready && geo ? 1 : 0, transition: "opacity 300ms" }}
         cursor={hover ? "pointer" : "grab"}
-        onLoad={(e) => {
-          const map = e.target;
-          map.getStyle().layers.forEach(({ id }) => {
-            if (!KEEP_LAYERS.has(id)) map.setLayoutProperty(id, "visibility", "none");
-            // Borders and coasts at about 3:1 against land (the style's own grey is 1.75:1)
-            if (id.startsWith("boundary_country")) map.setPaintProperty(id, "line-color", "rgb(100,100,100)");
-          });
-          // Credits start folded behind the (i) button; MapLibre opens them until the first drag
-          map.once("idle", () => map.getContainer().querySelector(".maplibregl-compact")
-            ?.classList.remove("maplibregl-compact-show"));
-        }}
       >
         <NavigationControl position="top-right" showCompass={false} />
-        <DeckOverlay layers={layers} pickingRadius={6} onClick={(i: PickingInfo) => {
+        <DeckOverlay onDrawn={() => { if (box.current) Object.assign(box.current.style, { transition: "", opacity: "" }); }}
+                     layers={layers} pickingRadius={canHover ? 6 : 14} onClick={(i: PickingInfo) => {
           if (i.layer) return;
+          setHover(null);
           p.onEmptyClick();                                  // sea: clear the selection and zoom out
-          mapRef.current?.flyTo({ ...WORLD, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 900 });
+          mapRef.current?.flyTo({ center: [WORLD.longitude, WORLD.latitude], zoom: WORLD.zoom, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 900 });
         }} />
       </Map>
+      </div>
       {hover && (
         <div
-          className="pointer-events-none absolute z-10 w-max max-w-80 rounded-md border border-white/10 bg-zinc-900/95 px-3 py-2 text-xs text-zinc-100 shadow-lg"
-          style={{                                 // open away from the nearest edges
-            left: hover.x, top: hover.y,
-            transform: `translate(${hover.x > window.innerWidth / 2 ? "calc(-100% - 12px)" : "12px"}, ` +
-                       `${hover.y > window.innerHeight / 2 ? "calc(-100% - 12px)" : "12px"})`,
-          }}
+          className="pointer-events-none absolute z-10 w-max max-w-80 rounded-md border border-white/10 bg-zinc-900/95 px-3 py-2 text-xs text-zinc-100 shadow-lg max-md:max-w-[calc(100%-4.5rem)]"
+          style={window.innerWidth < MOBILE
+            ? { left: 12, top: 60 }                // phones: a fixed spot under the search, clear of the zoom buttons
+            : {                                    // open away from the nearest edges
+                left: hover.x, top: hover.y,
+                transform: `translate(${hover.x > window.innerWidth / 2 ? "calc(-100% - 12px)" : "12px"}, ` +
+                           `${hover.y > window.innerHeight / 2 ? "calc(-100% - 12px)" : "12px"})`,
+              }}
         >
           {hover.country && <div className="font-medium">{hover.country}</div>}
           {hover.iso3 && p.partners?.volumes[hover.iso3] != null && (

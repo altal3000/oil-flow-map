@@ -7,6 +7,7 @@ import { Area, AreaChart, CartesianGrid, ReferenceArea, ResponsiveContainer, Too
 import type { Chokepoint, Dependent, Traffic } from "@/lib/data";
 import { EIA_CRUDE } from "@/lib/eia";
 import { formatVolume } from "@/lib/format";
+import { useTouchRelease } from "@/lib/useTouchRelease";
 
 const STATUS_TEXT = { normal: "Normal", elevated: "Elevated", disrupted: "Disrupted" } as const;
 const STATUS_HEX = { normal: "#4ade80", elevated: "#facc15", disrupted: "#f87171" } as const;
@@ -34,6 +35,7 @@ function bands(t: Traffic) {
 
 export default function ChokepointPanel({ chokepoint: c, all, dependents, year, onClose }: Props) {
   const [traffic, setTraffic] = useState<{ id: string; data: Traffic } | null>(null);
+  const { off, touch } = useTouchRelease();
   useEffect(() => {
     let cancelled = false;
     fetch(`/data/traffic/${c.id}.json`)
@@ -50,7 +52,7 @@ export default function ChokepointPanel({ chokepoint: c, all, dependents, year, 
   const rank = pos ? (`${pos}${["th", "st", "nd", "rd"][pos % 10 > 3 || [11, 12, 13].includes(pos % 100) ? 0 : pos % 10]}`) : null;
 
   return (
-    <section className="flex flex-col gap-3 border-t border-white/10 pt-3">
+    <section className="flex flex-col gap-3">
       <div className="flex items-start justify-between gap-2">
         <div>
           <h2 className="text-xl font-semibold">{c.name}</h2>
@@ -61,7 +63,7 @@ export default function ChokepointPanel({ chokepoint: c, all, dependents, year, 
             </p>
           )}
         </div>
-        <button onClick={onClose} className="-m-3 grid size-11 shrink-0 place-items-center rounded-full text-dim hover:bg-white/5 hover:text-zinc-200" aria-label="Close">✕</button>
+        <button onClick={onClose} className="-m-3 grid size-11 shrink-0 place-items-center rounded-full text-dim max-md:hidden hover:bg-white/5 hover:text-zinc-200" aria-label="Close">✕</button>
       </div>
 
       <Stats items={[
@@ -76,7 +78,7 @@ export default function ChokepointPanel({ chokepoint: c, all, dependents, year, 
         <p className="mb-1 text-xs text-zinc-400">
           Weekly, {t?.unit ?? "…"}{t?.estimated && " (estimated)"}
         </p>
-        <div className="h-40">
+        <div className="h-40" {...touch}>
           {t && (
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={t.weeks} margin={{ top: 4, right: 4, bottom: 0, left: -12 }}>
@@ -88,7 +90,7 @@ export default function ChokepointPanel({ chokepoint: c, all, dependents, year, 
                        minTickGap={30} tick={{ fill: "#a1a1aa", fontSize: 11 }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fill: "#a1a1aa", fontSize: 11 }} axisLine={false} tickLine={false} width={44}
                        tickFormatter={(v: number) => (v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v))} />
-                <Tooltip
+                <Tooltip active={off ? false : undefined}
                   cursor={{ stroke: "#71717a" }}
                   contentStyle={{ background: "#18181b", border: "1px solid #3f3f46", fontSize: 12 }}
                      labelStyle={{ color: "#e4e4e7" }} itemStyle={{ color: "#e4e4e7" }}
@@ -96,7 +98,7 @@ export default function ChokepointPanel({ chokepoint: c, all, dependents, year, 
                   formatter={(v) => [Math.round(Number(v)).toLocaleString(), t.estimated ? "kt cargo" : "tankers"]}
                 />
                 <Area type="monotone" dataKey="value" stroke="#e4e4e7" strokeWidth={1.5} fill="#e4e4e7" fillOpacity={0.08}
-                      isAnimationActive={false} dot={false} />
+                      isAnimationActive={false} dot={false} activeDot={off ? false : undefined} />
               </AreaChart>
             </ResponsiveContainer>
           )}

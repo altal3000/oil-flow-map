@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import AboutNav from "@/components/AboutNav";
 import SiteHeader from "@/components/SiteHeader";
 
 export const metadata = { title: "About the data · Oil Flow Map" };
@@ -8,7 +9,7 @@ export const metadata = { title: "About the data · Oil Flow Map" };
 
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
-    <section id={id} className="scroll-mt-20 border-t border-white/10 pt-6">
+    <section id={id} className="scroll-mt-28 border-t border-white/10 pt-6">
       <h2 className="text-lg font-semibold">{title}</h2>
       <div className="mt-3 flex flex-col gap-3 text-sm leading-relaxed text-zinc-300">{children}</div>
     </section>
@@ -38,13 +39,11 @@ export default function About() {
             The map shows where crude oil is produced, traded, shipped and refined. The sources and their limits are
             listed below.
           </p>
-          <nav className="flex flex-wrap gap-x-4 gap-y-1 text-zinc-400">
-            {[["signals", "Signals"], ["trade", "Trade"], ["production", "Production"], ["chokepoints", "Chokepoints"], ["ports", "Ports"],
-              ["pipelines", "Pipelines"], ["refineries", "Refineries"], ["prices", "Prices"]].map(([id, label]) => (
-              <a key={id} href={`#${id}`} className="hover:text-zinc-100">{label}</a>
-            ))}
-          </nav>
         </div>
+
+        {/* Quick links to the sections, kept in view under the site header */}
+        <AboutNav sections={[["signals", "Signals"], ["trade", "Trade"], ["production", "Production"], ["chokepoints", "Chokepoints"],
+          ["ports", "Ports"], ["pipelines", "Pipelines"], ["refineries", "Refineries"], ["prices", "Prices"], ["maps", "Maps"]]} />
 
         <Section id="signals" title="Signals">
           <p>
