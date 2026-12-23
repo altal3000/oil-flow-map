@@ -130,16 +130,57 @@ export default function Explorer(p: Props) {
     const max = (asideRef.current?.parentElement?.clientHeight ?? 800) - 12;
     setDrag({ ...drag, now: Math.min(max, Math.max(0, drag.h - (y - drag.y))) });
   };
-  const endDrag = (y: number) => {
+  const endDrag = (y: number, content = false) => {
     if (!drag) return;
     const d = y - drag.y;
     const box = asideRef.current?.parentElement?.clientHeight ?? 800;
     setDrag(null);
+    if (content && d <= 10) return;   // a pull on the content that came back: nothing changes
     if (Math.abs(d) <= 10) { setDrawer({ key: selKey, size: size === "full" ? "half" : "full" }); return; }
     if (d < 0) { setDrawer({ key: selKey, size: "full" }); return; }
     if (size === "full" && drag.h - d > box * 0.3) { setDrawer({ key: selKey, size: "half" }); return; }
     setCountry(ALL); setChokepoint(ALL); setPort(null); setZoomOut((n) => n + 1);
   };
+
+  // Phones: pulling the content down while it is scrolled to the top drags the drawer, as on the handle
+  const dragFns = useRef({ moveDrag, endDrag });
+  useEffect(() => { dragFns.current = { moveDrag, endDrag }; });
+  const panelOpen = country !== ALL || !!selectedCp || !!port;
+  useEffect(() => {
+    const el = asideRef.current;
+    if (!el || !panelOpen) return;
+    let startY = 0, mode: "drag" | "scroll" | null = null;
+    const start = (e: TouchEvent) => {
+      const onHandle = (e.target as Element).closest("[data-handle]");
+      mode = onHandle || window.innerWidth >= 768 || e.touches.length > 1 ? "scroll" : null;
+      startY = e.touches[0].clientY;
+    };
+    const move = (e: TouchEvent) => {
+      const y = e.touches[0].clientY;
+      if (mode === null && Math.abs(y - startY) > 10) {
+        if (el.scrollTop <= 0 && y > startY) {
+          mode = "drag";
+          const h = el.offsetHeight;
+          setDrag({ y: startY, h, now: h });
+        } else mode = "scroll";
+      }
+      if (mode === "drag") { e.preventDefault(); dragFns.current.moveDrag(y); }
+    };
+    const end = (e: TouchEvent) => {
+      if (mode === "drag") dragFns.current.endDrag(e.changedTouches[0].clientY, true);
+      mode = null;
+    };
+    el.addEventListener("touchstart", start, { passive: true });
+    el.addEventListener("touchmove", move, { passive: false });
+    el.addEventListener("touchend", end);
+    el.addEventListener("touchcancel", end);
+    return () => {
+      el.removeEventListener("touchstart", start);
+      el.removeEventListener("touchmove", move);
+      el.removeEventListener("touchend", end);
+      el.removeEventListener("touchcancel", end);
+    };
+  }, [panelOpen]);
 
   return (
     <div className="relative h-full w-full">
@@ -189,10 +230,10 @@ export default function Explorer(p: Props) {
       {/* One column: search on top, then whatever is selected; wider while a profile is open */}
       <aside ref={asideRef} style={drag ? { height: drag.now, maxHeight: "none", transition: "none" } : undefined}
              className={`absolute top-3 left-3 z-10 flex max-h-[calc(100%-1.5rem)] flex-col gap-3 text-sm transition-[width,max-height] duration-200 ${country !== ALL || selectedCp || port
-        ? `w-96 overflow-y-auto rounded-lg border border-white/10 bg-zinc-950/90 p-4 shadow-xl backdrop-blur max-md:inset-x-0 max-md:top-auto max-md:bottom-0 max-md:w-auto max-md:rounded-b-none max-md:border-x-0 max-md:border-b-0 max-md:pt-0 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] ${DRAWER_CLASS[size]}`   // phones: a drawer at the bottom
+        ? `w-96 overflow-y-auto rounded-lg border border-white/10 bg-zinc-950/90 p-4 shadow-xl backdrop-blur max-md:inset-x-0 max-md:top-auto max-md:bottom-0 max-md:w-auto max-md:overscroll-contain max-md:rounded-b-none max-md:border-x-0 max-md:border-b-0 max-md:pt-0 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] ${DRAWER_CLASS[size]}`   // phones: a drawer at the bottom
         : "w-56 max-md:w-44"}`}>   {/* nothing open: just the search field on the map */}
         {(country !== ALL || selectedCp || port) && (
-          <button aria-label={size === "full" ? "Shrink the panel" : "Enlarge the panel"}
+          <button data-handle aria-label={size === "full" ? "Shrink the panel" : "Enlarge the panel"}
                   onPointerDown={(e) => {
                     e.currentTarget.setPointerCapture(e.pointerId);
                     const h = asideRef.current?.offsetHeight ?? 0;
