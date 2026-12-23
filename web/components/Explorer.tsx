@@ -1,5 +1,6 @@
 "use client";
 
+import { Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import OilMap from "@/components/OilMap";
 import ChokepointPanel from "@/components/ChokepointPanel";
@@ -9,6 +10,8 @@ import LayerControl from "@/components/LayerControl";
 import { ONE_CARGO_MT, rank, type Side } from "@/components/TradeTable";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import YearSelect from "@/components/YearSelect";
+import { useNarrow } from "@/lib/useNarrow";
+import { InputGroupAddon } from "@/components/ui/input-group";
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from "@/components/ui/combobox";
 import type { Chokepoint, Country, CountryYear, Dependent, Flow, Port, Refinery, TradeTotals } from "@/lib/data";
 
@@ -56,6 +59,7 @@ export default function Explorer(p: Props) {
   // Phones: the panel is a drawer, half or full height; a new selection opens it at half
   const [drawer, setDrawer] = useState<{ key: string; size: Drawer }>({ key: "", size: "half" });
   const [dragY, setDragY] = useState<number | null>(null);
+  const narrow = useNarrow();
   const [zoomOut, setZoomOut] = useState(0);       // bumped by a panel's close button: back to the world view
   const [layersOn, setLayersOn] = useState<string[]>(["pipelines", "ports", "chokepoints"]);
 
@@ -188,7 +192,10 @@ export default function Explorer(p: Props) {
           <Combobox items={countryIds} value={country === ALL ? null : country}
                     itemToStringLabel={(iso3: string) => names[iso3] ?? iso3}
                     onValueChange={(v) => (v ? selectCountry(v) : setCountry(ALL))}>
-            <ComboboxInput placeholder="Find a country" showClear={country !== ALL} className="h-8 w-full" />
+            <ComboboxInput placeholder={narrow ? "Country" : "Search a country"} showTrigger={false}
+                           showClear={country !== ALL} className="h-8 w-full">
+              <InputGroupAddon align="inline-start"><Search className="size-4 text-dim" /></InputGroupAddon>
+            </ComboboxInput>
             <ComboboxContent>
               <ComboboxEmpty>No country found</ComboboxEmpty>
               <ComboboxList>

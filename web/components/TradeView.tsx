@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Bar, BarChart, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ChevronLeft } from "lucide-react";
 import { rank } from "@/components/TradeTable";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { Country, Flow } from "@/lib/data";
+import { useNarrow } from "@/lib/useNarrow";
 
 const OUT = "#fb923c", IN = "#38bdf8";      // same as the map: orange = exports, blue = imports
 const TOP = 15;
@@ -156,11 +157,6 @@ function BarRow({ label, mt, max, color, onClick, strong, note }: {
   );
 }
 
-// Phones get their own layout
-const NARROW = "(max-width: 767px)";
-const useNarrow = () => useSyncExternalStore(
-  (cb) => { const m = matchMedia(NARROW); m.addEventListener("change", cb); return () => m.removeEventListener("change", cb); },
-  () => matchMedia(NARROW).matches, () => false);
 
 function Ranking({ title, color, flows, side, names, year, picked, onPick }: {
   title: string; color: string; flows: Flow[]; side: "out" | "in"; names: Record<string, string>; year: number;
