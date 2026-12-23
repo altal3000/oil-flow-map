@@ -64,3 +64,4 @@ vaderSentiment==3.3.2
 websockets==16.0
 yfinance==1.2.0
 searoute==1.7.1
+shapely==2.2.0

@@ -49,20 +49,12 @@ export type Flow = {
   volumeMt: number;
   reportedBy: "importer" | "exporter" | "us_statistics";
   weightEstimated: boolean;      // report gave value only → tonnes from the year's average price
-  route: "sea" | "pipeline" | "unknown";
-  certain: string[];             // chokepoint ids every sea route option passes
-  possible: string[];            // chokepoint ids some option passes
 };
 
 const REPORTED_BY: Record<string, Flow["reportedBy"]> = {
   importer_report: "importer",
   mirror_exporter_report: "exporter",
   national_statistics_converted: "us_statistics",
-};
-const ROUTE: Record<string, Flow["route"]> = {
-  "sea route options (geography)": "sea",
-  pipeline: "pipeline",
-  "no port data": "unknown",
 };
 
 export async function getFlowYears(): Promise<number[]> {
@@ -88,13 +80,10 @@ export async function getFlows(year: number): Promise<Flow[]> {
   cacheLife("hours");
   const rows = await read<{
     from: string; to: string; volume_t: number; method: string;
-    route_method: string | null; certain: string[] | null; possible: string[] | null;
   }>(`
     MATCH (a:Country)-[t:TRADES {year: $year}]->(b:Country)
     WHERE t.volume_t > 0          // a few reports give a value but no weight
-    RETURN a.iso3 AS from, b.iso3 AS to, t.volume_t AS volume_t, t.method AS method,
-           t.route_method AS route_method, t.route_certain AS certain,
-           t.route_possible AS possible
+    RETURN a.iso3 AS from, b.iso3 AS to, t.volume_t AS volume_t, t.method AS method
     ORDER BY volume_t DESC
   `, { year });
   return rows
@@ -107,8 +96,124 @@ export async function getFlows(year: number): Promise<Flow[]> {
       volumeMt: r.volume_t / 1e6,
       reportedBy: REPORTED_BY[r.method.replace(/_value_converted$/, "")] ?? "importer",
       weightEstimated: r.method.endsWith("_value_converted"),
-      route: ROUTE[r.route_method ?? ""] ?? "unknown",
-      certain: r.certain ?? [],
-      possible: (r.possible ?? []).filter((c) => !(r.certain ?? []).includes(c)),
     }));
+}
+
+// ── Weekly chokepoint traffic ─────────────────────────────────────────────────
+export type TrafficWeek = {
+  week: string;                   // ISO date of the week's Monday
+  value: number;                  // tankers per week, or estimated tanker cargo (kt) for estimated chokepoints
+  status: Status | null;          // worst daily disruption signal that week, if computed
+};
+export type Traffic = { unit: string; estimated: boolean; weeks: TrafficWeek[] };
+
+export async function getTraffic(id: string): Promise<Traffic> {
+  "use cache";
+  cacheLife("hours");
+  const [c] = await read<{ coverage: string | null }>(
+    "MATCH (c:Chokepoint {id: $id}) RETURN c.coverage AS coverage", { id });
+  const estimated = c?.coverage === "estimated";
+  const weeks = await read<{ week: string; value: number }>(estimated ? `
+      MATCH (:Chokepoint {id: $id})-[:WEEKLY_ESTIMATE]->(w:TransitEstimateWeek)
+      RETURN toString(w.week_start) AS week, w.cargo_tanker_t / 1000.0 AS value ORDER BY week
+    ` : `
+      MATCH (:Chokepoint {id: $id})-[:WEEKLY]->(w:TransitWeek)
+      RETURN toString(w.week_start) AS week, w.n_tanker AS value ORDER BY week
+    `, { id });
+  const rank: Record<Status, number> = { normal: 0, elevated: 1, disrupted: 2 };
+  const signals = await read<{ week: string; statuses: Status[] }>(`
+    MATCH (:Chokepoint {id: $id})-[:SIGNAL]->(x:Disruption)
+    RETURN toString(date.truncate('week', x.date)) AS week, collect(x.status) AS statuses
+  `, { id });
+  const worst = Object.fromEntries(signals.map((s) =>
+    [s.week, s.statuses.reduce((a, b) => (rank[b] > rank[a] ? b : a), "normal" as Status)]));
+  return {
+    unit: estimated ? "thousand tonnes of tanker cargo per week" : "tankers per week",
+    estimated,
+    weeks: weeks.map((w) => ({ ...w, status: worst[w.week] ?? null })),
+  };
+}
+
+// ── Who depends on a chokepoint — geography only, no route guesses ───────────
+// Countries with ports behind it (enclosed seas: Gulf, Baltic, Black Sea), or whose
+// pipelines end at such ports, with their other ways to the ocean.
+export type Dependent = {
+  iso3: string;
+  name: string;
+  feeds: { pipeline: string; port: string }[];    // reaches the ports behind it only by pipeline
+  otherPorts: string[];                           // own tanker ports elsewhere (≥ 1 Mt exported that year)
+  bypass: { name: string; bpd: number; port: string; domestic: boolean }[];  // pipelines to ports elsewhere
+  exportsMt: number | null;                       // crude exports that year (UN Comtrade)
+  importsMt: number | null;                       // crude imports that year
+};
+
+export async function getDependents(id: string, year: number): Promise<Dependent[]> {
+  "use cache";
+  cacheLife("hours");
+  return read<Dependent>(`
+    MATCH (c:Chokepoint {id: $id})
+    CALL (c) {
+      MATCH (c)<-[:EXITS_VIA]-(:Port)-[:LOCATED_IN]->(k:Country) RETURN k, null AS via
+      UNION
+      MATCH (c)<-[:EXITS_VIA]-(p:Port)<-[:CONNECTS]-(pl:OilPipeline)-[:CROSSES]->(k:Country)
+      WHERE NOT (k)<-[:LOCATED_IN]-(:Port)-[:EXITS_VIA]->(c) AND pl.capacity_bpd > 0
+      RETURN k, {pipeline: pl.name, port: p.name} AS via
+    }
+    WITH c, k, collect(via) AS feeds
+    OPTIONAL CALL (c, k) {
+      MATCH (k)<-[:LOCATED_IN]-(q:Port)-[:YEARLY]->(y:PortYear {year: $portYear})
+      WHERE NOT (q)-[:EXITS_VIA]->(c)
+        AND NOT (q.lon > 46 AND q.lon < 55.5 AND q.lat > 36 AND q.lat < 47.5)   // Caspian: no way to the ocean
+      WITH q, reduce(s = 0, v IN y.export_tanker_t | s + v) AS t
+      WHERE t >= 1e6
+      RETURN collect(q.name) AS otherPorts
+    }
+    OPTIONAL CALL (c, k) {
+      MATCH (k)<-[:CROSSES]-(pl:OilPipeline)-[:CONNECTS]->(q:Port)
+      WHERE NOT (q)-[:EXITS_VIA]->(c) AND pl.capacity_bpd > 0
+        AND NOT (q.lon > 46 AND q.lon < 55.5 AND q.lat > 36 AND q.lat < 47.5)
+      RETURN collect(DISTINCT {name: pl.name, bpd: pl.capacity_bpd, port: q.name, domestic: size(pl.countries) = 1}) AS bypass
+    }
+    OPTIONAL CALL (k) {
+      MATCH (k)-[t:TRADES {year: $year}]->()
+      RETURN sum(t.volume_t) / 1e6 AS exportsMt
+    }
+    OPTIONAL CALL (k) {
+      MATCH (k)<-[t:TRADES {year: $year}]-()
+      RETURN sum(t.volume_t) / 1e6 AS importsMt
+    }
+    RETURN k.iso3 AS iso3, k.name AS name, feeds, otherPorts, bypass, exportsMt, importsMt
+    ORDER BY exportsMt + importsMt DESC
+  `, { id, year, portYear: year });
+}
+
+// ── Oil ports ────────────────────────────────────────────────────────────────
+export type Port = {
+  id: string;
+  name: string;
+  iso3: string;
+  lon: number;
+  lat: number;
+  exportMt: number;               // tanker cargo loaded that year (crude and products, PortWatch)
+  importMt: number;               // tanker cargo unloaded
+  refineries: number;             // refineries it supplies (inferred link)
+  pipelines: string[];            // crude pipelines ending there
+  chokepoint: string | null;      // the strait it must pass to reach the ocean, if any
+};
+
+export async function getPorts(year: number): Promise<Port[]> {
+  "use cache";
+  cacheLife("hours");
+  return read<Port>(`
+    MATCH (p:Port)-[:LOCATED_IN]->(c:Country)
+    OPTIONAL MATCH (p)-[:YEARLY]->(y:PortYear {year: $year})
+    OPTIONAL CALL (p) { MATCH (p)<-[:SUPPLIED_VIA]-(r:Refinery) RETURN count(r) AS refineries }
+    OPTIONAL CALL (p) { MATCH (p)<-[:CONNECTS]-(l:OilPipeline) RETURN collect(l.name) AS pipelines }
+    OPTIONAL CALL (p) { MATCH (p)-[:EXITS_VIA]->(k:Chokepoint) RETURN k.id AS chokepoint LIMIT 1 }
+    RETURN p.portid AS id, p.name AS name, c.iso3 AS iso3, p.lon AS lon, p.lat AS lat,
+           coalesce(reduce(s = 0, v IN y.export_tanker_t | s + v), 0) / 1e6 AS exportMt,
+           coalesce(reduce(s = 0, v IN y.import_tanker_t | s + v), 0) / 1e6 AS importMt,
+           refineries, pipelines, chokepoint
+    ORDER BY exportMt + importMt DESC
+  `, { year });
 }

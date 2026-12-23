@@ -40,16 +40,13 @@ jobs:
         id: ports
         if: ${{ !cancelled() }}
         run: python scripts/load_ports.py
-      # The next three read the HDX files the ports step downloads
+      # The next two read the HDX files the ports step downloads
       - name: Refinery → port and port → chokepoint links
         if: ${{ !cancelled() && steps.ports.outcome == 'success' }}
         run: python scripts/build_links.py
       - name: Danish Straits estimate
         if: ${{ !cancelled() && steps.ports.outcome == 'success' }}
         run: python scripts/build_danish_estimate.py
-      - name: Route options per trade flow
-        if: ${{ !cancelled() && steps.ports.outcome == 'success' }}
-        run: python scripts/build_routes.py
       - name: Vulnerability index
         if: ${{ !cancelled() }}
         run: python scripts/build_vulnerability_index.py

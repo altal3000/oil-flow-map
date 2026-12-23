@@ -1,21 +1,24 @@
 "use client";
 
+import { formatVolume } from "@/lib/format";
 import { useMemo, useState } from "react";
 import Map, { NavigationControl, useControl } from "react-map-gl/maplibre";
 import { MapboxOverlay, type MapboxOverlayProps } from "@deck.gl/mapbox";
 import { ArcLayer, GeoJsonLayer, ScatterplotLayer } from "@deck.gl/layers";
+import { PathStyleExtension, type PathStyleExtensionProps } from "@deck.gl/extensions";
 import type { PickingInfo } from "@deck.gl/core";
+import type { Feature, Geometry } from "geojson";
 import { setWorkerUrl } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import type { Chokepoint, Flow, Status } from "@/lib/data";
+import type { Chokepoint, Flow, Port, Status } from "@/lib/data";
 
 // Bundlers can't resolve MapLibre's worker; serve a copy from /public (postinstall script).
 setWorkerUrl("/maplibre/maplibre-gl-worker.mjs");
 
 const STYLE = "https://tiles.openfreemap.org/styles/dark";   // free, no key (OpenStreetMap data)
-// Country-level map: hide state/province borders and sub-national labels of the base style
-const HIDDEN_LAYERS = ["boundary_state", "place_state", "place_other", "place_suburb",
-                       "place_village", "place_town"];
+// Country-level map: keep only land, water, sea names, country borders and country names
+const KEEP_LAYERS = new Set(["background", "water", "water_name", "boundary_country_z0-4",
+  "boundary_country_z5-", "place_country_other", "place_country_minor", "place_country_major"]);
 
 type RGB = [number, number, number];
 export const STATUS_COLOR: Record<Status | "unknown", RGB> = {
@@ -26,6 +29,18 @@ export const STATUS_COLOR: Record<Status | "unknown", RGB> = {
 };
 const EXPORT_COLOR: RGB = [251, 146, 60];   // orange end = exporter
 const IMPORT_COLOR: RGB = [56, 189, 248];   // blue end = importer
+const BEHIND_COLOR: RGB = [167, 139, 250];  // violet = country behind the selected chokepoint
+const PIPE_COLOR: RGB = [168, 162, 158];    // warm grey: pipelines are background, not data
+const PORT_COLOR: RGB = [228, 228, 231];    // light grey = oil port
+
+const ATTRIBUTION = "Pipelines: Global Energy Monitor (CC BY 4.0) · Ports and traffic: IMF PortWatch · " +
+  "Trade: UN Comtrade · Borders: Natural Earth";
+
+type PipeProps = { id: string; name: string; capacity_bpd: number | null; countries: string[];
+                   ports: string[]; accuracy: string | null; schematic: boolean; offshore: boolean };
+const DASHED = new PathStyleExtension({ dash: true });
+const PIPES_URL = "/geo/pipelines.geojson";
+const HIT_PAD = 16;     // px added around thin lines so they are easy to hover
 
 const REPORTED: Record<Flow["reportedBy"], string> = {
   importer: "reported by the importer (UN Comtrade)",
@@ -44,14 +59,18 @@ type Props = {
   flows: Flow[];
   names: Record<string, string>;
   maxVolume: number;
-  dimPossibleOf: string | null;          // chokepoint filter: show 'possible' flows fainter
   selectedChokepoint: string | null;
   selectedCountry: string | null;
+  shading: Record<string, "only" | "partly"> | null;   // chokepoint view: countries behind it
   onChokepointClick: (id: string) => void;
   onCountryClick: (iso3: string) => void;
+  onEmptyClick: () => void;                    // click on the sea (nothing picked)
+  showPipelines: boolean;
+  ports: Port[] | null;                        // null = layer off
 };
 
-type Hover = { x: number; y: number; chokepoint?: Chokepoint; flow?: Flow; country?: string };
+type Hover = { x: number; y: number; chokepoint?: Chokepoint; flow?: Flow; country?: string;
+               pipe?: PipeProps; port?: Port };
 type CountryFeature = { properties: { iso3: string; name: string } };
 
 export default function OilMap(p: Props) {
@@ -59,16 +78,24 @@ export default function OilMap(p: Props) {
   const cpName = useMemo(
     () => Object.fromEntries(p.chokepoints.map((c) => [c.id, c.name])), [p.chokepoints]);
 
+  const hoverPipe = hover?.pipe?.id ?? null;
+  const hoverFlow = hover?.flow ?? null;
   const layers = useMemo(() => {
     const width = (f: Flow) => 1 + 11 * Math.sqrt(f.volumeMt / Math.max(p.maxVolume, 1));
-    const alpha = (f: Flow) => (p.dimPossibleOf && !f.certain.includes(p.dimPossibleOf) ? 70 : 200);
+    const alpha = 200;
+    const pipeWidth = (f: Feature<Geometry, PipeProps>) => 1 + 3 * Math.sqrt((f.properties.capacity_bpd ?? 0) / 5e6);
     return [
       new GeoJsonLayer<CountryFeature["properties"]>({
         id: "countries",
         data: "/geo/countries.geojson",            // Natural Earth 1:110m (public domain)
         filled: true,
         stroked: true,
-        getFillColor: (f) => (f.properties.iso3 === p.selectedCountry ? [56, 189, 248, 50] : [0, 0, 0, 0]),
+        getFillColor: (f) => {
+          if (f.properties.iso3 === p.selectedCountry) return [56, 189, 248, 50];
+          const s = p.shading?.[f.properties.iso3];
+          if (!s) return [0, 0, 0, 0];
+          return [...BEHIND_COLOR, s === "only" ? 170 : 60];
+        },
         getLineColor: (f) => (f.properties.iso3 === p.selectedCountry ? [56, 189, 248, 200] : [0, 0, 0, 0]),
         lineWidthMinPixels: 1,
         pickable: true,
@@ -77,24 +104,79 @@ export default function OilMap(p: Props) {
         onHover: (i: PickingInfo<CountryFeature>) =>
           setHover(i.object ? { x: i.x, y: i.y, country: i.object.properties.name } : null),
         onClick: (i: PickingInfo<CountryFeature>) => { if (i.object) p.onCountryClick(i.object.properties.iso3); },
-        updateTriggers: { getFillColor: p.selectedCountry, getLineColor: p.selectedCountry },
+        updateTriggers: { getFillColor: [p.selectedCountry, p.shading], getLineColor: p.selectedCountry },
+      }),
+      new GeoJsonLayer<PipeProps, PathStyleExtensionProps<Feature<Geometry, PipeProps>>>({
+        id: "pipelines",
+        data: PIPES_URL,                           // GEM Global Oil Infrastructure Tracker
+        visible: p.showPipelines,
+        stroked: true,
+        filled: false,
+        getLineColor: (f) => (f.properties.id === hoverPipe ? [255, 255, 255, 230] : [...PIPE_COLOR, 145]),  // ~3:1 against the land
+        getLineWidth: pipeWidth,
+        lineWidthUnits: "pixels",
+        extensions: [DASHED],
+        getDashArray: (f) => (f.properties.schematic ? [3, 3] : [0, 0]),   // straight = route unknown
+        dashJustified: true,
+        updateTriggers: { getLineColor: hoverPipe },
+      }),
+      new GeoJsonLayer<PipeProps>({               // invisible, wider band: easy to hover
+        id: "pipelines-hit",
+        data: PIPES_URL,
+        visible: p.showPipelines,
+        stroked: true,
+        filled: false,
+        getLineColor: [0, 0, 0, 1],
+        getLineWidth: (f) => pipeWidth(f) + HIT_PAD,
+        lineWidthUnits: "pixels",
+        pickable: true,
+        onHover: (i: PickingInfo<{ properties: PipeProps }>) =>
+          setHover(i.object ? { x: i.x, y: i.y, pipe: i.object.properties } : null),
       }),
       new ArcLayer<Flow>({
         id: "flows",
         data: p.flows,
         getSourcePosition: (f) => f.source,
         getTargetPosition: (f) => f.target,
-        getSourceColor: (f) => [...EXPORT_COLOR, alpha(f)],
-        getTargetColor: (f) => [...IMPORT_COLOR, alpha(f)],
+        getSourceColor: (f) => (f === hoverFlow ? [255, 255, 255, 230] : [...EXPORT_COLOR, alpha]),
+        getTargetColor: (f) => (f === hoverFlow ? [255, 255, 255, 230] : [...IMPORT_COLOR, alpha]),
         getWidth: width,
         widthUnits: "pixels",
         greatCircle: true,
         getHeight: 0.6,
+        updateTriggers: { getWidth: p.maxVolume, getSourceColor: hoverFlow, getTargetColor: hoverFlow },
+      }),
+      new ArcLayer<Flow>({                        // invisible, wider band: easy to hover
+        id: "flows-hit",
+        data: p.flows,
+        getSourcePosition: (f) => f.source,
+        getTargetPosition: (f) => f.target,
+        getSourceColor: [0, 0, 0, 1],
+        getTargetColor: [0, 0, 0, 1],
+        getWidth: (f) => width(f) + HIT_PAD,
+        widthUnits: "pixels",
+        greatCircle: true,
+        getHeight: 0.6,
+        pickable: true,
+        onHover: (i: PickingInfo<Flow>) => setHover(i.object ? { x: i.x, y: i.y, flow: i.object } : null),
+        updateTriggers: { getWidth: p.maxVolume },
+      }),
+      new ScatterplotLayer<Port>({
+        id: "ports",
+        data: p.ports ?? [],
+        visible: p.ports !== null,
+        getPosition: (d) => [d.lon, d.lat],
+        getRadius: (d) => 1.5 + 0.5 * Math.sqrt(d.exportMt + d.importMt),
+        radiusUnits: "pixels",
+        getFillColor: [...PORT_COLOR, 110],
+        getLineColor: [24, 24, 27, 255],
+        getLineWidth: 1,
+        lineWidthUnits: "pixels",
+        stroked: true,
         pickable: true,
         autoHighlight: true,
-        highlightColor: [255, 255, 255, 220],
-        onHover: (i: PickingInfo<Flow>) => setHover(i.object ? { x: i.x, y: i.y, flow: i.object } : null),
-        updateTriggers: { getSourceColor: p.dimPossibleOf, getTargetColor: p.dimPossibleOf, getWidth: p.maxVolume },
+        highlightColor: [255, 255, 255, 255],
+        onHover: (i: PickingInfo<Port>) => setHover(i.object ? { x: i.x, y: i.y, port: i.object } : null),
       }),
       new ScatterplotLayer<Chokepoint>({
         id: "chokepoints",
@@ -114,31 +196,37 @@ export default function OilMap(p: Props) {
         updateTriggers: { getLineColor: p.selectedChokepoint, getLineWidth: p.selectedChokepoint },
       }),
     ];
-  }, [p]);
+  }, [p, hoverPipe, hoverFlow]);
 
   return (
     <div className="relative h-full w-full" onMouseLeave={() => setHover(null)}>
       <Map
         initialViewState={{ longitude: 40, latitude: 22, zoom: 1.6 }}
         mapStyle={STYLE}
-        attributionControl={{ compact: true }}
+        attributionControl={{ compact: true, customAttribution: ATTRIBUTION }}
         style={{ width: "100%", height: "100%" }}
         cursor={hover ? "pointer" : "grab"}
-        onLoad={(e) => HIDDEN_LAYERS.forEach((id) => {
-          if (e.target.getLayer(id)) e.target.setLayoutProperty(id, "visibility", "none");
+        onLoad={(e) => e.target.getStyle().layers.forEach(({ id }) => {
+          if (!KEEP_LAYERS.has(id)) e.target.setLayoutProperty(id, "visibility", "none");
         })}
       >
         <NavigationControl position="top-right" showCompass={false} />
-        <DeckOverlay layers={layers} />
+        <DeckOverlay layers={layers} pickingRadius={6} onClick={(i: PickingInfo) => { if (!i.layer) p.onEmptyClick(); }} />
       </Map>
       {hover && (
         <div
-          className="pointer-events-none absolute z-10 max-w-80 rounded-md border border-white/10 bg-zinc-900/95 px-3 py-2 text-xs text-zinc-100 shadow-lg"
-          style={{ left: hover.x + 12, top: hover.y + 12 }}
+          className="pointer-events-none absolute z-10 w-max max-w-80 rounded-md border border-white/10 bg-zinc-900/95 px-3 py-2 text-xs text-zinc-100 shadow-lg"
+          style={{                                 // open away from the nearest edges
+            left: hover.x, top: hover.y,
+            transform: `translate(${hover.x > window.innerWidth / 2 ? "calc(-100% - 12px)" : "12px"}, ` +
+                       `${hover.y > window.innerHeight / 2 ? "calc(-100% - 12px)" : "12px"})`,
+          }}
         >
           {hover.country && <div className="font-medium">{hover.country}</div>}
           {hover.chokepoint && <ChokepointTip c={hover.chokepoint} />}
-          {hover.flow && <FlowTip f={hover.flow} names={p.names} cpName={cpName} />}
+          {hover.flow && <FlowTip f={hover.flow} names={p.names} />}
+          {hover.pipe && <PipeTip d={hover.pipe} names={p.names} />}
+          {hover.port && <PortTip d={hover.port} names={p.names} cpName={cpName} />}
         </div>
       )}
     </div>
@@ -166,35 +254,58 @@ function ChokepointTip({ c }: { c: Chokepoint }) {
           {c.coverage === "estimated" && " (traffic estimated)"}
         </div>
       )}
-      <div className="mt-1 text-zinc-500">Click to show the flows through it</div>
+      <div className="mt-1 text-zinc-500">Click for details</div>
     </>
   );
 }
 
-function FlowTip({ f, names, cpName }: { f: Flow; names: Record<string, string>; cpName: Record<string, string> }) {
-  const list = (ids: string[]) => ids.map((i) => cpName[i] ?? i).join(", ");
+function FlowTip({ f, names }: { f: Flow; names: Record<string, string> }) {
   return (
     <>
       <div className="font-medium">
         {names[f.from] ?? f.from} → {names[f.to] ?? f.to}
       </div>
       <div className="text-zinc-300">
-        {f.weightEstimated && "≈ "}{f.volumeMt.toFixed(1)} million tonnes of crude
+        {f.weightEstimated && "≈ "}{formatVolume(f.volumeMt)} of crude
       </div>
       {f.weightEstimated && (
         <div className="text-zinc-500">Estimated from the reported value (no weight reported)</div>
       )}
       <div className="text-zinc-500">{REPORTED[f.reportedBy]}</div>
-      <div className="mt-1 text-zinc-400">
-        {f.route === "pipeline" && "Moves by pipeline"}
-        {f.route === "unknown" && "Route unknown (no port data)"}
-        {f.route === "sea" && (
-          <>
-            {f.certain.length > 0 ? <>Passes {list(f.certain)}</> : <>No chokepoint on every route</>}
-            {f.possible.length > 0 && <div className="text-zinc-500">May pass {list(f.possible)}</div>}
-          </>
-        )}
+    </>
+  );
+}
+
+function PipeTip({ d, names }: { d: PipeProps; names: Record<string, string> }) {
+  return (
+    <>
+      <div className="font-medium">{d.name}</div>
+      <div className="text-zinc-300">
+        {d.capacity_bpd ? `Capacity ${(d.capacity_bpd / 1e6).toFixed(2)} million barrels a day` : "Capacity not reported"}
       </div>
+      <div className="text-zinc-400">{d.countries.map((c) => names[c] ?? c).join(", ")}</div>
+      {d.ports.length > 0 && <div className="text-zinc-400">Reaches the sea at {d.ports.join(", ")}</div>}
+      {d.offshore && <div className="text-zinc-400">Starts at an offshore oil field</div>}
+      {d.schematic
+        ? <div className="text-zinc-500">Exact route unknown: dashed line joins its ends</div>
+        : d.accuracy === "low" && <div className="text-zinc-500">Route drawn approximately (source: low accuracy)</div>}
+      <div className="mt-1 text-zinc-500">Global Energy Monitor</div>
+    </>
+  );
+}
+
+function PortTip({ d, names, cpName }: { d: Port; names: Record<string, string>; cpName: Record<string, string> }) {
+  return (
+    <>
+      <div className="font-medium">{d.name}</div>
+      <div className="text-zinc-400">{names[d.iso3] ?? d.iso3}</div>
+      <div className="text-zinc-300">
+        Tankers loaded {formatVolume(d.exportMt)}, unloaded {formatVolume(d.importMt)}
+      </div>
+      <div className="text-zinc-500">Crude and oil products together (IMF PortWatch, ship tracking)</div>
+      {d.refineries > 0 && <div className="text-zinc-400">Supplies {d.refineries} {d.refineries === 1 ? "refinery" : "refineries"} nearby</div>}
+      {d.pipelines.length > 0 && <div className="text-zinc-400">Pipelines: {d.pipelines.slice(0, 3).join(", ")}{d.pipelines.length > 3 && " and more"}</div>}
+      {d.chokepoint && <div className="text-zinc-400">Must pass {cpName[d.chokepoint] ?? d.chokepoint} to reach the ocean</div>}
     </>
   );
 }

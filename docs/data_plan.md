@@ -162,7 +162,8 @@ Each phase: code → you review → run → commit, with your approval at each s
 - Comtrade: annual only on the free tier; exporters like Saudi Arabia don't report partners, so flows use importer reports.
 - EIA (barrels) ↔ Comtrade (tonnes) conversion adds ~2–3% uncertainty depending on crude grade.
 - Climate TRACE refineries: no operating-status field (closed sites may remain); reference year not stated. Port→Refinery links are inferred (distance / pipeline), labelled as such.
-- Port→Chokepoint routing is still a rule (geography), but now weighted by measured port activity instead of guesses.
+- Port→Chokepoint links exist only where geography leaves one way out (Gulf, Baltic, Black Sea). Trade flows get no sea route: tested against EIA's measured chokepoint volumes (Dec 2026), route guesses were off by up to a quarter or more, so they were dropped.
+- Comtrade misses most of Iran's crude exports (buyers under sanctions don't report them; cargoes often relabelled). Israel does not report its suppliers.
 
 ## Step 6 plan — infrastructure layer (Dec 2026)
 
@@ -180,6 +181,5 @@ Links (every inferred link carries `inferred: true` + method):
 | Port → Country | location | fact |
 | Refinery → nearest Port | distance rule | inferred |
 | Port → Chokepoint | sea-region geography | inferred |
-| Trade route (Country→Country) → Chokepoints | standard shipping routes | inferred |
 
 First task: reliable fetch of PortWatch daily port data (on-demand CSV hits the shared quota).
