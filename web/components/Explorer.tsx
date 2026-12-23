@@ -7,6 +7,7 @@ import { formatVolume } from "@/lib/format";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
+import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from "@/components/ui/combobox";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { Chokepoint, Country, Dependent, Flow, Port } from "@/lib/data";
 
@@ -47,7 +48,7 @@ export default function Explorer(p: Props) {
   const dependents = chokepoint !== ALL && deps?.key === depKey ? deps.data : null;
 
   // Map layers, and the ports of the chosen year
-  const [layersOn, setLayersOn] = useState<string[]>(["pipelines", "ports"]);
+  const [layersOn, setLayersOn] = useState<string[]>(["pipelines", "ports", "chokepoints"]);
   const [portsByYear, setPortsByYear] = useState<Record<number, Port[]>>({});
   const portsOn = layersOn.includes("ports");
   useEffect(() => {
@@ -91,8 +92,7 @@ export default function Explorer(p: Props) {
   const shownMt = shown.reduce((s, f) => s + f.volumeMt, 0);
   const maxVolume = all.length ? all[0].volumeMt : 1;           // flows arrive sorted by volume
 
-  const cpItems = { [ALL]: "None", ...Object.fromEntries(p.chokepoints.map((c) => [c.id, c.name])) };
-  const countryItems = { [ALL]: "All countries", ...names };
+  const countryIds = p.countries.map((c) => c.iso3);
 
   return (
     <div className="relative h-full w-full">
@@ -106,6 +106,7 @@ export default function Explorer(p: Props) {
         selectedCountry={country === ALL ? null : country}
         onChokepointClick={(id) => setChokepoint((c) => (c === id ? ALL : id))}
         showPipelines={layersOn.includes("pipelines")}
+        showChokepoints={layersOn.includes("chokepoints")}
         ports={portsOn ? portsByYear[year] ?? [] : null}
         onEmptyClick={() => { setCountry(ALL); setChokepoint(ALL); }}
         onCountryClick={(iso3) => setCountry((c) => (c === iso3 || !names[iso3] ? ALL : iso3))}
@@ -125,13 +126,17 @@ export default function Explorer(p: Props) {
 
         <div className="flex flex-col gap-1.5">
           <Label>Country</Label>
-          <Select items={countryItems} value={country} onValueChange={(v) => setCountry(v ?? ALL)}>
-            <SelectTrigger size="sm" className="w-full"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL}>All countries</SelectItem>
-              {p.countries.map((c) => <SelectItem key={c.iso3} value={c.iso3}>{c.name}</SelectItem>)}
-            </SelectContent>
-          </Select>
+          <Combobox items={countryIds} value={country === ALL ? null : country}
+                    itemToStringLabel={(iso3: string) => names[iso3] ?? iso3}
+                    onValueChange={(v) => setCountry(v ?? ALL)}>
+            <ComboboxInput placeholder="Select a country" showClear={country !== ALL} className="h-8 w-full" />
+            <ComboboxContent>
+              <ComboboxEmpty>No country found</ComboboxEmpty>
+              <ComboboxList>
+                {(iso3: string) => <ComboboxItem key={iso3} value={iso3}>{names[iso3] ?? iso3}</ComboboxItem>}
+              </ComboboxList>
+            </ComboboxContent>
+          </Combobox>
           <ToggleGroup value={[direction]} disabled={country === ALL} variant="outline" size="sm"
                        onValueChange={(v) => v[0] && setDirection(v[0] as Direction)} className="w-full">
             <ToggleGroupItem value="both" className="flex-1">Both</ToggleGroupItem>
@@ -141,27 +146,22 @@ export default function Explorer(p: Props) {
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <Label>Chokepoint</Label>
-          <Select items={cpItems} value={chokepoint} onValueChange={(v) => setChokepoint(v ?? ALL)}>
-            <SelectTrigger size="sm" className="w-full"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL}>None</SelectItem>
-              {p.chokepoints.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
-            </SelectContent>
-          </Select>
+          <Label>Show</Label>
+          <ToggleGroup multiple value={layersOn} variant="outline" size="sm" className="w-full"
+                       onValueChange={(v) => {
+                         const on = v as string[];
+                         setLayersOn(on);
+                         if (!on.includes("chokepoints")) setChokepoint(ALL);   // hidden: nothing selected
+                       }}>
+            <ToggleGroupItem value="pipelines" className="flex-1">Pipelines</ToggleGroupItem>
+            <ToggleGroupItem value="ports" className="flex-1">Ports</ToggleGroupItem>
+            <ToggleGroupItem value="chokepoints" className="flex-1">Chokepoints</ToggleGroupItem>
+          </ToggleGroup>
           {chokepoint !== ALL && (
             <p className="text-xs text-zinc-500">
-              Violet: countries behind it. Darker: no other way to the ocean.
+              Violet: countries behind {selectedCp?.name}. Darker: no other way to the ocean.
             </p>
           )}
-        </div>
-
-        <div className="flex items-center justify-between gap-2">
-          <Label>Show</Label>
-          <ToggleGroup multiple value={layersOn} variant="outline" size="sm" onValueChange={(v) => setLayersOn(v as string[])}>
-            <ToggleGroupItem value="pipelines">Pipelines</ToggleGroupItem>
-            <ToggleGroupItem value="ports">Ports</ToggleGroupItem>
-          </ToggleGroup>
         </div>
 
         <div className="flex flex-col gap-2">
@@ -169,7 +169,8 @@ export default function Explorer(p: Props) {
             <Label>Minimum flow</Label>
             <span className="text-xs text-zinc-400">{minMt === 0 ? "all flows" : `${minMt} Mt / year`}</span>
           </div>
-          <Slider min={0} max={MIN_STOPS.length - 1} step={1} value={minStep} onValueChange={(v) => setMinStep(v as number)} />
+          <Slider min={0} max={MIN_STOPS.length - 1} step={1} value={[minStep]}
+                  onValueChange={(v) => setMinStep(Array.isArray(v) ? v[0] : v)} />
         </div>
 
         <p className="border-t border-white/10 pt-3 text-xs text-zinc-400">

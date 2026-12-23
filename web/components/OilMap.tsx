@@ -66,6 +66,7 @@ type Props = {
   onCountryClick: (iso3: string) => void;
   onEmptyClick: () => void;                    // click on the sea (nothing picked)
   showPipelines: boolean;
+  showChokepoints: boolean;
   ports: Port[] | null;                        // null = layer off
 };
 
@@ -180,6 +181,7 @@ export default function OilMap(p: Props) {
       }),
       new ScatterplotLayer<Chokepoint>({
         id: "chokepoints",
+        visible: p.showChokepoints,
         data: p.chokepoints,
         getPosition: (d) => [d.lon, d.lat],
         getRadius: (d) => 6 + 14 * (d.vulnerability ?? 0),
@@ -206,9 +208,15 @@ export default function OilMap(p: Props) {
         attributionControl={{ compact: true, customAttribution: ATTRIBUTION }}
         style={{ width: "100%", height: "100%" }}
         cursor={hover ? "pointer" : "grab"}
-        onLoad={(e) => e.target.getStyle().layers.forEach(({ id }) => {
-          if (!KEEP_LAYERS.has(id)) e.target.setLayoutProperty(id, "visibility", "none");
-        })}
+        onLoad={(e) => {
+          const map = e.target;
+          map.getStyle().layers.forEach(({ id }) => {
+            if (!KEEP_LAYERS.has(id)) map.setLayoutProperty(id, "visibility", "none");
+          });
+          // Credits start folded behind the (i) button; MapLibre opens them until the first drag
+          map.once("idle", () => map.getContainer().querySelector(".maplibregl-compact")
+            ?.classList.remove("maplibregl-compact-show"));
+        }}
       >
         <NavigationControl position="top-right" showCompass={false} />
         <DeckOverlay layers={layers} pickingRadius={6} onClick={(i: PickingInfo) => { if (!i.layer) p.onEmptyClick(); }} />
