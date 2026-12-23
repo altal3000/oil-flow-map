@@ -138,7 +138,7 @@ export default function Explorer(p: Props) {
     if (content && d <= 10) return;   // a pull on the content that came back: nothing changes
     if (Math.abs(d) <= 10) { setDrawer({ key: selKey, size: size === "full" ? "half" : "full" }); return; }
     if (d < 0) { setDrawer({ key: selKey, size: "full" }); return; }
-    if (size === "full" && drag.h - d > box * 0.3) { setDrawer({ key: selKey, size: "half" }); return; }
+    if (size === "full" && drag.h - d > box * 0.5) { setDrawer({ key: selKey, size: "half" }); return; }
     setCountry(ALL); setChokepoint(ALL); setPort(null); setZoomOut((n) => n + 1);
   };
 
