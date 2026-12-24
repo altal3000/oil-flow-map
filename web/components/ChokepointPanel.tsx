@@ -131,7 +131,7 @@ export default function ChokepointPanel({ chokepoint: c, all, dependents, year, 
   );
 }
 
-// Known holes in UN Comtrade crude data (see docs/data_plan.md)
+// Known holes in UN Comtrade crude data
 const UN_GAPS: Record<string, string> = {
   IRN: "Most exports unreported (sanctions)",
 };

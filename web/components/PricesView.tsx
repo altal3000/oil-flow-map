@@ -66,7 +66,7 @@ export default function PricesView({ days, outlook }: { days: MarketDay[]; outlo
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-3 pb-6 md:px-5"
          onTouchStart={() => { setTipOff(false); setPin(PIN); }} onTouchEnd={() => setTipOff(true)}>
       {/* The period stays in view under the site header while the charts scroll */}
-      <div className="sticky top-[45px] z-10 -mx-3 flex flex-wrap items-center justify-between gap-3 bg-zinc-950 px-3 py-3 md:-mx-5 md:px-5">
+      <div className="sticky top-(--header-h) z-10 -mx-3 flex flex-wrap items-center justify-between gap-3 bg-zinc-950 px-3 py-3 md:-mx-5 md:px-5">
         <p className="text-sm text-zinc-400">Last close {day(last.date)}</p>
         <ToggleGroup value={[range]} variant="outline" size="sm" onValueChange={(v) => v[0] && setRange(v[0] as RangeId)}>
           {RANGES.map((r) => <ToggleGroupItem key={r.id} value={r.id} aria-label={r.label}>

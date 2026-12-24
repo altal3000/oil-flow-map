@@ -37,7 +37,7 @@ export default function AboutNav({ sections }: { sections: [string, string][] })
 
   return (
     <nav ref={nav}
-         className="sticky top-[45px] z-10 -mx-5 -my-4 flex gap-1.5 overflow-x-auto bg-zinc-950 px-5 py-3 [scrollbar-width:none]">
+         className="sticky top-(--header-h) z-10 -mx-5 -my-4 flex gap-1.5 overflow-x-auto bg-zinc-950 px-5 py-3 [scrollbar-width:none]">
       {sections.map(([id, label]) => (
         <a key={id} href={`#${id}`} data-id={id}
            className={cn("shrink-0 rounded-full border px-3 py-1.5 text-xs",

@@ -2,7 +2,7 @@
 load_oil_balance.py
 Oil production and consumption per country from the EIA international API —
 one source for every country (JODI lacks Russia, Iraq, UAE, Iran, Brazil,
-Qatar, Oman; see docs/data_plan.md).
+Qatar, Oman).
 
     Production  = "Total petroleum and other liquids", monthly, thousand b/d
                   (crude + condensate + NGL + other liquids, the usual headline)
