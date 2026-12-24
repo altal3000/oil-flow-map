@@ -1,85 +1,136 @@
 # Oil Flow Map
-**Global Crude Oil Flows & Strategic Vulnerability Intelligence**
 
-Interactive dashboard tracking global crude oil supply chains, maritime chokepoint strategic vulnerability, and Brent crude price forecasting — updated daily via automated pipeline.
+**Where crude oil is produced, traded, shipped and refined, and which sea straits are under stress today.**
 
----
+**[Live site →](https://oil-flow-map.vercel.app/)**
 
-![Oil Flow Map](docs/screenshot.png)
-
-**[Live app →](https://oil-flow-map.streamlit.app/)**
+![Strait of Hormuz: disrupted, traffic at 2% of usual](docs/screenshots/map-hormuz.png)
 
 ---
 
 ## What it does
 
-Visualises the global crude oil supply network and models the strategic vulnerability of key maritime chokepoints. Combines four years of bilateral trade flow data, World Bank political stability indices, and daily news sentiment into a **Strategic Vulnerability Index** — a measure of how consequential a disruption at each point would be for global oil supply.
+- **Map:** countries, their crude trade partners, about 570 oil ports, 728 refineries, 319 pipelines and 10 sea straits (chokepoints). Click anything for its profile.
+- **Two measures of my own for each strait:**
+  - **Vulnerability index:** how serious a disruption there would be.
+  - **Disruption signal:** whether something is happening there now (normal, elevated, disrupted), updated daily.
+- **Trade:** the top exporters and importers by year, and each country's partners.
+- **Prices:** Brent, WTI, tanker shipping shares, and the official EIA price forecast.
 
----
-
-## Architecture
-
-![Architecture](docs/architecture.png)
-
-| Layer | Components |
+| Country profile | Prices |
 |---|---|
-| Sources | Yahoo Finance · Energy Institute/BP Statistical Review of World Energy · World Bank WGI · NewsData.io |
-| ETL | Python scripts — static loaders (annual) + daily updaters |
-| Storage | Neo4j Aura (graph DB) |
-| App | Streamlit — Pydeck map · Plotly chart · trade tables |
+| ![Saudi Arabia and its buyers](docs/screenshots/map-country.png) | ![Brent and WTI](docs/screenshots/prices.png) |
 
-GitHub Actions runs the daily pipeline at 06:00 UTC: fetch prices → retrain Prophet → update sentiment scores.
+On phones the panel becomes a drawer, and Trade becomes a tap-to-compare list:
+
+<p>
+  <img src="docs/screenshots/phone-hormuz.png" width="260" alt="Phone: Strait of Hormuz drawer">
+  &nbsp;
+  <img src="docs/screenshots/phone-trade.png" width="260" alt="Phone: top crude exporters">
+</p>
+
+Every number comes from a named public source. Estimates are labelled as such, and the [About page](https://oil-flow-map.vercel.app/about) lists each source's limits.
 
 ---
 
-## Tech Stack
+## The two measures
 
-Neo4j · Python · pandas · Facebook Prophet · VADER · Pydeck · Plotly · Streamlit · GitHub Actions · Yahoo Finance
+**Vulnerability index (0–100):** how serious a disruption at the strait would be. It is not the chance that one happens.
 
----
+```
+0.80 × importance + 0.20 × instability
+```
 
-## Data Sources
+- **importance:** typical weekly tanker cargo through the strait (IMF PortWatch), compared with the busiest one. "Typical" is the median of the last 52 normal weeks, so a closure doesn't lower it.
+- **instability:** World Bank political stability of the countries around the strait.
 
-| Dataset | Source | Frequency |
+**Disruption signal (daily):** four parts, each compared with the strait's own history:
+
+| Part | Source | Weight |
 |---|---|---|
-| Bilateral crude trade flows | Energy Institute / BP Statistical Review of World Energy 2022–2025 | Annual |
-| Political stability scores | World Bank WGI | Annual |
-| Brent crude futures | Yahoo Finance (BZ=F) | Daily |
-| News headlines | NewsData.io | Daily |
+| Tanker traffic vs the same weeks of earlier normal years | IMF PortWatch | 35% |
+| Share of the world's conflict news located near the strait | GDELT | 35% |
+| How hostile that news is | GDELT | 15% |
+| Tanker shares and the Brent–WTI spread | Yahoo Finance | 15% |
 
-Bilateral flows were manually compiled from BP/EI Statistical Review trade matrices. Route assignments (which flows transit which chokepoint) are based on geographic reasoning — not measured vessel tracking data.
+Traffic at 75% of normal or less is **elevated**, and 50% or less is **disrupted**. A strong rise in hostile news can raise a strait to elevated before traffic falls. Each day uses only data that was public that day, so the backtest doesn't see the future.
+
+**Tested on past events:**
+
+| Event | Result |
+|---|---|
+| Iran war, Hormuz (strikes from 28 Feb 2026) | elevated 18 Feb, from the news; disrupted 10 Mar, when traffic fell |
+| Red Sea attacks (from 19 Nov 2023) | elevated 4 Dec at Bab el-Mandeb, 17 Dec at Suez; disrupted at Bab el-Mandeb 30 Jan 2024 |
+| Panama Canal drought (mid-2023) | elevated only on 27 Oct 2023, as traffic fell slowly |
+| Calm period, Mar 2024 – Jan 2026 | elevated on 5% of days or fewer at most straits |
+
+The weights and thresholds were set by hand and checked on these few events, not fitted statistically.
 
 ---
 
-## Strategic Vulnerability Index
+## Decisions
 
-Measures **consequence severity if disruption occurs** — not probability of disruption.
-
-```
-SVI = 0.80 × flow_norm + 0.20 × instability_norm
-```
-
-Adjusted daily by news sentiment (20% weight). Pipelines are displayed as infrastructure context only.
+- **Measured data over guesses.** The first version assigned trade flows to straits by geographic reasoning. I replaced this with measured tanker traffic from ship tracking. Trade between countries is not assigned to straits, because the routes are not known.
+- **No forecast of my own.** The first version forecast Brent with Prophet. In a backtest of 8 four-month forecasts it was off by $11.42 a barrel on average, against $9.94 for simply repeating the last price. The site shows the EIA forecast instead. [Full test](docs/forecast_test.md)
+- **No news sentiment.** Scoring headlines was a weak signal. GDELT conflict events, counted by location, replaced it.
+- **Static site.** The site reads JSON files exported from the database once a day, so it needs no server and can't overload the free Neo4j instance.
 
 ---
 
-## Known Limitations & Roadmap
+## How it works
 
-**Current limitations:**
+```
+Public sources ──► Python loaders ──► Neo4j Aura ──► export script ──► static JSON ──► Next.js site on Vercel
+                   (GitHub Actions)    (graph)        (daily)            (committed)     (redeploys on push)
+```
 
-- **Flow routing is analytical judgment** — chokepoint flow assignments are based on geographic reasoning. Measured vessel tracking data (AIS) would replace this with ground truth
-- **Regional aggregates** — bilateral flows are often region-to-region; country-pair granularity requires licensed trade data (S&P Global Commodity Insights, Kpler)
-- **Prophet is a stable-conditions baseline** — the model captures trend and seasonality but cannot predict geopolitical shocks; the gap between actual and forecast price reflects the current risk premium
-- **Sentiment history builds from deployment** — Prophet geopolitical regressor planned once 30 days of sentiment data accumulate
-- **Pipelines are infrastructure markers only** — no flow data available on free sources; pipeline vulnerability scoring requires licensed capacity and utilisation data
+| Schedule | What runs |
+|---|---|
+| Daily, 08:00 UTC | market prices, strait traffic, GDELT events → disruption signal; EIA forecast; export of the site data |
+| Weekly, Thursday | refineries, ports and weekly tanker traffic, refinery → port → strait links, vulnerability index |
+| Monthly, 4th | UN Comtrade and EIA trade, EIA production and consumption, World Bank stability |
 
-**V2 with commercial data:**
+The graph links countries, ports, refineries, pipelines and straits, for example `(Port)-[:EXITS_VIA]->(Chokepoint)`, `(Refinery)-[:SUPPLIED_VIA]->(Port)` and `(Country)-[:TRADES]->(Country)`.
 
-- **AIS vessel tracking** — Terminal nodes and chokepoint routing relationships are already modelled in Neo4j, designed for integration with MarineTraffic or Lloyd's List vessel movement data
-- **Country-pair trade flows** — Kpler or S&P Global Commodity Insights would replace regional aggregates with country-level granularity
-- **Geopolitical risk indices** — ACLED conflict event data or Oxford Analytica risk scores as structured regressors for Prophet, replacing the news sentiment approximation
-- **Country profile panel** — production and consumption data (EI 2024) already loaded; historical series can be extracted from annual BP/EI Statistical Review PDF reports using the same process as the bilateral flow data or sourced from commercial data
-- **Time-series stability analysis** — StabilityScore nodes already in Neo4j, enable trend queries across years for a future analytics panel
+---
+
+## Sources
+
+| Data | Source | Refresh |
+|---|---|---|
+| Crude trade between countries (HS 2709) | UN Comtrade; EIA for US imports | Monthly check |
+| Production and consumption | EIA international data | Monthly |
+| Strait and port tanker traffic | IMF PortWatch | Daily / weekly |
+| Conflict news events | GDELT 1.0 daily events | Daily |
+| Brent, WTI, tanker shares | Yahoo Finance | Daily |
+| Price forecast | EIA Short-Term Energy Outlook | Monthly |
+| Political stability | World Bank WGI | Yearly |
+| Refineries | Climate TRACE (CC BY 4.0) | Weekly check |
+| Pipelines | Global Energy Monitor (CC BY 4.0) | Manual, yearly |
+| Borders, base map | Natural Earth, OpenFreeMap / OpenStreetMap | — |
+
+---
+
+## Limits
+
+- Ships that switch off their position signal are not counted. This was common around Hormuz in 2026.
+- PortWatch data arrives about a week late, and covers only the Øresund for the Danish Straits. Their traffic is estimated from cargo at all Baltic ports.
+- GDELT counts media coverage, not the events themselves. For the Bosphorus the news part is off, because its area covers Istanbul.
+- Refinery capacities are estimates that Climate TRACE itself rates low confidence. Pipelines have no flow data.
+
+---
+
+## Stack
+
+Python · pandas · Neo4j Aura · GitHub Actions · Next.js · React · Tailwind · shadcn/ui · MapLibre · deck.gl · Recharts · Vercel
+
+## Run it
+
+```bash
+pip install -r requirements.txt          # loaders; need NEO4J_URI, NEO4J_USERNAME, NEO4J_PASSWORD, EIA_API_KEY in .env
+cd web && npm ci && npm run dev          # site on localhost:3000, reads web/public/data
+npm run export-data                      # refresh web/public/data from Neo4j
+```
 
 ---
 
@@ -87,7 +138,7 @@ Adjusted daily by news sentiment (20% weight). Pipelines are displayed as infras
 
 MIT
 
-
 ## Author
-Aleksej Talstou  
+
+Aleksej Talstou
 [LinkedIn](https://www.linkedin.com/in/aliaxey-talstou/) | [GitHub](https://github.com/altal3000)

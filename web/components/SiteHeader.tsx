@@ -13,7 +13,9 @@ const TABS = [
 
 /** Title, the page tabs, and an optional note on the right. */
 export default function SiteHeader({ children }: { children?: React.ReactNode }) {
-  const path = usePathname();
+  // Vercel re-renders the cached home page as "/index"
+  const raw = usePathname();
+  const path = raw === "/index" ? "/" : raw;
   return (
     <header className="sticky top-0 z-20 flex items-center justify-between gap-4 border-b border-white/10 bg-zinc-950 px-3 py-2 md:px-5">
       {/* Phones: title left, tabs right; on a very narrow screen the tabs wrap under the title */}
