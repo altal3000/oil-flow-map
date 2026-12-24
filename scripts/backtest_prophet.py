@@ -3,6 +3,10 @@ backtest_prophet.py
 Rolling backtest of the Prophet Brent forecast against a naive forecast
 (last price repeated). Read only. Results: docs/forecast_test.md
 
+Data: the Price nodes (5 years of Brent BZ=F closes), kept frozen as they were
+when the Prophet job was retired, so the numbers can be reproduced.
+Prophet is not in requirements.txt (the daily job does not need it):
+    pip install prophet
 Run from project root:  python scripts/backtest_prophet.py
 """
 import os, logging, warnings

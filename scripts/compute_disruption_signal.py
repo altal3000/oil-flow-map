@@ -17,7 +17,6 @@ median / MAD, so one extreme day does not distort the baseline):
               do not peek into the future.
     market    global context, same for all chokepoints: 20-day change of a
               tanker-equity basket (FRO, DHT, INSW) and the Brent–WTI spread.
-    sentiment NewsData/VADER — weight 0 until 90 days of history exist.
 
 Score = weighted mean of available component z-scores (positive = stress).
 

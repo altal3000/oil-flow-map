@@ -1,7 +1,7 @@
 name: Daily Data Pipeline
 
-# Fast signals: prices, market stress, chokepoint traffic, news events,
-# disruption signal, forecast, risk scores. 08:00 UTC — GDELT's daily file
+# Fast signals: market prices, chokepoint traffic, news events,
+# disruption signal, EIA price outlook. 08:00 UTC — GDELT's daily file
 # appears ~07:00 UTC. Each step runs even if an earlier one failed (they use
 # stored data); the run is marked failed if any step failed.
 
@@ -35,10 +35,7 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
 
-      - name: Brent prices
-        run: python scripts/extract_prices.py
-      - name: Market stress indicators
-        if: ${{ !cancelled() }}
+      - name: Market prices (Brent, WTI, tanker stocks)
         run: python scripts/load_market_indicators.py
       - name: Chokepoint traffic (IMF PortWatch)
         if: ${{ !cancelled() }}
@@ -52,14 +49,6 @@ jobs:
       - name: EIA price forecast (Short-Term Energy Outlook)
         if: ${{ !cancelled() }}
         run: python scripts/load_eia_forecast.py
-      - name: Retrain Prophet forecast   # Streamlit only; goes when Streamlit is retired
-        if: ${{ !cancelled() }}
-        run: python scripts/train_prophet.py
-      - name: Update risk scores (news sentiment)
-        if: ${{ !cancelled() }}
-        env:
-          NEWSDATA_API_KEY: ${{ secrets.NEWSDATA_API_KEY }}
-        run: python scripts/update_risk_scores.py
 
       # The website reads static files, not the database: write them from today's data.
       # The push below makes Vercel redeploy the site with them.

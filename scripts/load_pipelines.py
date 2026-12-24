@@ -12,8 +12,7 @@ Source:  GOIT Oil/NGL Pipelines, June 2026 release (+ July 2026 corrected map
 Which pipelines: operating oil (not NGL) pipelines that cross a border or
 reach a sea port (an end within PORT_KM of a PortWatch port that has
 tanker traffic; nearest port per pipeline end) — the ones that move crude between countries or around chokepoints —
-plus the 10 strategic pipelines the app already tracks (always included,
-whatever their status). GOIT lists segments; they are grouped by pipeline
+plus 10 strategic pipelines (always included, whatever their status). GOIT lists segments; they are grouped by pipeline
 name (capacity = largest segment, countries = all segments).
 
 Writes to Neo4j:
@@ -29,9 +28,6 @@ Writes to Neo4j:
 New GEM release (manual, about once a year): download into data/raw/gem/,
 then run load_pipelines.py → load_ports.py → load_pipelines.py (the second
 run links the ports the first run asked load_ports to add).
-    (Pipeline {id: 'pipe_…'})-[:SAME_AS]->(OilPipeline)
-        the app's existing strategic pipeline nodes, unchanged otherwise
-Separate label so the current app (which reads :Pipeline) is unaffected.
 
 Run from project root:
     python scripts/load_pipelines.py [--dry-run]
@@ -59,7 +55,7 @@ GEM_DIR  = "data/raw/gem"
 PORT_KM  = 15
 LIVE     = {"operating"}
 
-# App's strategic pipelines → GOIT pipeline name (regex, case-insensitive)
+# Strategic pipelines → GOIT pipeline name (regex, case-insensitive)
 STRATEGIC = {
     "pipe_druzhba":          r"^Druzhba Oil Pipeline$",
     "pipe_btc":              r"Baku.Tbilisi.Ceyhan",
@@ -239,12 +235,6 @@ def write_to_neo4j(driver, pipes, links):
                 MERGE (p)-[l:CONNECTS]->(o)
                 SET l.inferred = true, l.distance_km = r.km, l.method = r.method
             """, rows=links.astype(object).where(links.notna(), None).to_dict("records"))
-            t.run("""
-                UNWIND $rows AS r
-                MATCH (a:Pipeline {id: r.sid}), (p:OilPipeline {pipeline_id: r.pipeline_id})
-                MERGE (a)-[:SAME_AS]->(p)
-            """, rows=[{"sid": r.strategic_id, "pipeline_id": r.pipeline_id}
-                       for r in pipes.itertuples() if r.strategic_id])
         s.execute_write(tx)
     print(f"  {len(pipes)} pipelines, {len(links)} port links written")
 
