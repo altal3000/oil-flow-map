@@ -4,6 +4,8 @@
 
 **[Live site →](https://oil-flow-map.vercel.app/)**
 
+![World map: trade, ports, pipelines and the 10 straits coloured by today's status](docs/screenshots/map-world.png)
+
 ![Strait of Hormuz: disrupted, traffic at 2% of usual](docs/screenshots/map-hormuz.png)
 
 ---
