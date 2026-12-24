@@ -231,7 +231,7 @@ def compute(events, traffic, market, start=START):
 EPISODES = [
     ("chk_bab",    "Red Sea attacks begin (Galaxy Leader, 19 Nov 2023)", "2023-11-05", "2024-01-31"),
     ("chk_suez",   "Suez diversions follow Red Sea attacks",             "2023-11-05", "2024-01-31"),
-    ("chk_hormuz", "Iran war: US-Israeli strikes from 28 Feb 2026",      "2026-02-15", "2026-04-15"),
+    ("chk_hormuz", "Iran war: US-Israeli strikes from 28 Feb 2026",      "2026-01-15", "2026-04-15"),
     ("chk_panama", "Panama drought restrictions (2023–24)",              "2023-08-01", "2024-03-31"),
 ]
 CALM = ["chk_malacca", "chk_gibraltar", "chk_lombok", "chk_cape", "chk_danish", "chk_bosphorus"]

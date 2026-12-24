@@ -61,12 +61,14 @@ Traffic at 75% of normal or less is **elevated**, and 50% or less is **disrupted
 
 | Event | Result |
 |---|---|
-| Iran war, Hormuz (strikes from 28 Feb 2026) | elevated 18 Feb, from the news; disrupted 10 Mar, when traffic fell |
+| Iran war, Hormuz (strikes from 28 Feb 2026) | elevated from 20 Jan, first as traffic dipped, then 29 Jan – 6 Feb and 18–23 Feb as conflict news rose; normal in the 5 days before the strikes; elevated again from 1 Mar, disrupted 10 Mar, when traffic fell |
 | Red Sea attacks (from 19 Nov 2023) | elevated 4 Dec at Bab el-Mandeb, 17 Dec at Suez; disrupted at Bab el-Mandeb 30 Jan 2024 |
-| Panama Canal drought (mid-2023) | elevated only on 27 Oct 2023, as traffic fell slowly |
-| Calm period, Mar 2024 – Jan 2026 | elevated on 5% of days or fewer at most straits |
+| Panama Canal drought (mid-2023) | not elevated until 27 Oct 2023, as traffic fell slowly; continuously 26 Dec 2023 – 11 Mar 2024; never disrupted |
+| Calm period, Mar 2024 – Jan 2026 | elevated on 5% of days or fewer at Malacca, Gibraltar, the Cape, Lombok and the Bosphorus; 8% at Hormuz, 10% at Panama, 22% at the Danish Straits (Baltic cargo fell); Red Sea and Suez flagged throughout |
 
 The weights and thresholds were set by hand and checked on these few events, not fitted statistically.
+
+These results are a test: `pytest tests` reruns the signal on saved inputs ([tests/fixtures](tests/fixtures)) and checks the dates above, with no database needed. GitHub runs it whenever the signal code changes.
 
 ---
 
@@ -129,9 +131,10 @@ Python · pandas · Neo4j Aura · GitHub Actions · Next.js · React · Tailwind
 ## Run it
 
 ```bash
-pip install -r requirements.txt          # loaders; need NEO4J_URI, NEO4J_USERNAME, NEO4J_PASSWORD, EIA_API_KEY in .env
+pip install -r requirements.txt pytest   # loaders; need NEO4J_URI, NEO4J_USERNAME, NEO4J_PASSWORD, EIA_API_KEY in .env
 cd web && npm ci && npm run dev          # site on localhost:3000, reads web/public/data
 npm run export-data                      # refresh web/public/data from Neo4j
+pytest tests                             # backtest of the disruption signal (from the project root)
 ```
 
 ---

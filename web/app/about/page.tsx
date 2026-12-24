@@ -69,15 +69,19 @@ export default function About() {
           <div>
             <p className="text-xs font-medium uppercase tracking-wide text-dim">Tested on past events</p>
             <ul className="mt-1 list-disc space-y-1 pl-5 text-zinc-400">
-              <li>Iran war, at Hormuz (US and Israeli strikes on Iran from 28 February 2026): elevated on 18 February,
-                  from the news; disrupted on 10 March, when traffic fell.</li>
+              <li>Iran war, at Hormuz (US and Israeli strikes on Iran from 28 February 2026): elevated from 20 January,
+                  first as traffic dipped, then from 29 January to 6 February and 18 to 23 February as conflict news
+                  rose. Normal in the five days before the strikes; elevated again from 1 March, disrupted on 10 March,
+                  when traffic fell.</li>
               <li>Red Sea attacks (from 19 November 2023): elevated on 4 December at Bab el-Mandeb and 17 December at
                   Suez; disrupted at Bab el-Mandeb on 30 January 2024.</li>
-              <li>Panama Canal drought (restrictions from mid-2023): elevated only on 27 October 2023, as traffic fell
-                  slowly.</li>
-              <li>Calm period, March 2024 to January 2026: elevated on 5% of days or fewer at most straits. The Danish
-                  Straits were elevated on 22% of days, as Baltic cargo fell; the Red Sea and Suez stayed flagged
-                  throughout, as the crisis there continued.</li>
+              <li>Panama Canal drought (restrictions from mid-2023): not elevated until 27 October 2023, as traffic
+                  fell slowly; then on and off, and continuously from 26 December 2023 to 11 March 2024. Never
+                  disrupted.</li>
+              <li>Calm period, March 2024 to January 2026: elevated on 5% of days or fewer at Malacca, Gibraltar, the
+                  Cape, Lombok and the Bosphorus; 8% at Hormuz and 10% at Panama. The Danish Straits were elevated on
+                  22% of days, as Baltic cargo fell; the Red Sea and Suez stayed flagged throughout, as the crisis
+                  there continued.</li>
             </ul>
           </div>
           <div>

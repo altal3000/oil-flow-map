@@ -1,0 +1,22 @@
+name: Tests
+
+# The disruption signal, run on saved inputs (tests/fixtures), must still
+# catch the past events published on the site. No database needed.
+
+on:
+  push:
+    paths: ['scripts/compute_disruption_signal.py', 'tests/**', 'requirements.txt', '.github/workflows/tests.yml']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements.txt pytest
+      - run: pytest tests -q
