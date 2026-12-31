@@ -18,6 +18,9 @@ Writes to Neo4j:
 The full history since 2023 is refetched each run (small: ~5k rows), so
 corrections and missed days are picked up automatically.
 
+Only finished trading days are kept: during a session Yahoo returns the price
+of the moment as that day's "close". A half-day value stored earlier is removed.
+
 Run from project root:
     python scripts/load_market_indicators.py
 """
@@ -25,7 +28,8 @@ Run from project root:
 import os
 import sys
 import time
-from datetime import datetime, UTC
+from datetime import datetime, timedelta, UTC
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import yfinance as yf
@@ -42,6 +46,15 @@ START       = "2023-01-01"
 SYMBOLS     = ["FRO", "DHT", "INSW", "BZ=F", "CL=F"]
 MAX_RETRIES = 4
 MAX_STALE   = 5   # calendar days; covers weekends and holidays
+
+NEW_YORK    = ZoneInfo("America/New_York")
+DAY_ENDS    = 18  # New York hour by which the day's closes are final (futures stop at 17:00)
+
+
+def last_finished_day(now=None):
+    """Latest calendar date whose trading is over, as YYYY-MM-DD."""
+    ny = (now or datetime.now(UTC)).astimezone(NEW_YORK)
+    return (ny.date() if ny.hour >= DAY_ENDS else ny.date() - timedelta(days=1)).isoformat()
 
 
 def fetch(symbol):
@@ -64,7 +77,7 @@ def fetch(symbol):
     return None
 
 
-def write_to_neo4j(df):
+def write_to_neo4j(df, last_day):
     loaded_at = datetime.now(UTC).isoformat()
     driver = GraphDatabase.driver(URI, auth=(USER, PASSWORD))
     with driver.session() as session:
@@ -79,17 +92,21 @@ def write_to_neo4j(df):
                 m.source    = 'Yahoo Finance',
                 m.loaded_at = $loaded_at
         """, rows=df.to_dict("records"), loaded_at=loaded_at))
+        session.run("MATCH (m:MarketDay) WHERE m.date > date($last_day) DETACH DELETE m",
+                    last_day=last_day).consume()
     driver.close()
 
 
 def main():
     print("Fetching market indicators from Yahoo Finance...")
+    last_day = last_finished_day()
     frames, failed = [], []
     for s in SYMBOLS:
         df = fetch(s)
         if df is None:
             failed.append(s)
             continue
+        df = df[df["date"] <= last_day]
         latest = pd.to_datetime(df["date"]).max()
         lag = (pd.Timestamp.now() - latest).days
         print(f"  {s:5} {len(df)} days, latest {latest.date()}")
@@ -99,7 +116,7 @@ def main():
 
     if frames:
         data = pd.concat(frames)
-        write_to_neo4j(data)
+        write_to_neo4j(data, last_day)
         print(f"  {len(data)} MarketDay rows upserted")
     if failed:
         # Stored history stays valid; the signal uses whatever is available
