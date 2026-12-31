@@ -5,6 +5,7 @@ import Stats from "@/components/Stats";
 import { useEffect, useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { Port, PortDetail, PortFile } from "@/lib/data";
+import { formatDay, formatMonth } from "@/lib/format";
 import { useTouchRelease } from "@/lib/useTouchRelease";
 
 const LOADED = "#fb923c", UNLOADED = "#38bdf8";   // same as the map: orange = out, blue = in
@@ -51,8 +52,6 @@ function expand(f: PortFile): PortDetail {
   };
 }
 
-const monthName = (m: string) =>
-  new Date(`${m}-01T00:00:00Z`).toLocaleString("en", { month: "long", year: "numeric", timeZone: "UTC" });
 const mt = (v: number) => (v >= 10 ? v.toFixed(0) : v >= 1 ? v.toFixed(1) : v.toFixed(2));
 
 export default function PortPanel({ port, countryName, chokepointName, onCountry, onChokepoint, onClose }: Props) {
@@ -88,7 +87,7 @@ export default function PortPanel({ port, countryName, chokepointName, onCountry
     const pct = Math.round((100 * (a - b)) / b);
     return `${pct >= 0 ? "+" : "−"}${Math.abs(pct)}% on year before`;
   };
-  const span = last12.length ? `${monthName(last12[0].month).split(" ")[0].slice(0, 3)} ${last12[0].month.slice(0, 4)} – ${monthName(last12.at(-1)!.month).split(" ")[0].slice(0, 3)} ${last12.at(-1)!.month.slice(0, 4)}` : "";
+  const span = last12.length ? `${formatMonth(last12[0].month)} – ${formatMonth(last12.at(-1)!.month)}` : "";
 
   const years = months.filter((m) => m.month.endsWith("-01")).map((m) => m.month);
 
@@ -132,7 +131,7 @@ export default function PortPanel({ port, countryName, chokepointName, onCountry
                 <Tooltip active={off ? false : undefined} position={pin} cursor={{ stroke: "#71717a" }}
                          contentStyle={{ background: "#18181b", border: "1px solid #3f3f46", fontSize: 12 }}
                          labelStyle={{ color: "#e4e4e7" }} itemStyle={{ color: "#e4e4e7" }}
-                         labelFormatter={(m) => monthName(String(m))}
+                         labelFormatter={(m) => formatMonth(String(m))}
                          formatter={(v, n) => [`${mt(Number(v))} million tonnes`, n === "loaded" ? "Loaded" : "Unloaded"]} />
                 <Line dataKey="loaded" stroke={LOADED} strokeWidth={1.5} dot={false} activeDot={off ? false : undefined} isAnimationActive={false} />
                 <Line dataKey="unloaded" stroke={UNLOADED} strokeWidth={1.5} dot={false} activeDot={off ? false : undefined} isAnimationActive={false} />
@@ -143,7 +142,7 @@ export default function PortPanel({ port, countryName, chokepointName, onCountry
         <p className="mt-1 text-xs text-dim">Crude and products · IMF PortWatch<AboutLink section="ports" /></p>
         {quietSince && (
           <p className="mt-1 text-xs text-amber-400/90">
-            No tankers tracked since {quietSince}: a stop, or a tracking gap.
+            No tankers tracked since {formatDay(quietSince)}: a stop, or a tracking gap.
           </p>
         )}
       </div>

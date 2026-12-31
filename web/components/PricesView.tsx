@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { MarketDay, OutlookMonth } from "@/lib/data";
+import { formatDay, formatMonth } from "@/lib/format";
 import { PIN } from "@/lib/useTouchRelease";
 
 // Validated categorical slots (dark surface): blue, orange, aqua
@@ -23,10 +24,6 @@ const RANGES = [
 ] as const;
 type RangeId = (typeof RANGES)[number]["id"];
 
-const day = (iso: string) =>
-  new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-const month = (iso: string) =>
-  new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", year: "2-digit", timeZone: "UTC" });
 const usd = (v: number) => `$${v.toFixed(2)}`;
 
 type Row = MarketDay & { spread: number | null; froI: number | null; dhtI: number | null; inswI: number | null };
@@ -67,7 +64,7 @@ export default function PricesView({ days, outlook }: { days: MarketDay[]; outlo
          onTouchStart={() => { setTipOff(false); setPin(PIN); }} onTouchEnd={() => setTipOff(true)}>
       {/* The period stays in view under the site header while the charts scroll */}
       <div className="sticky top-(--header-h) z-10 -mx-3 flex flex-wrap items-center justify-between gap-3 bg-zinc-950 px-3 py-3 md:-mx-5 md:px-5">
-        <p className="text-sm text-zinc-400">Last close {day(last.date)}</p>
+        <p className="text-sm text-zinc-400">Last close {formatDay(last.date)}</p>
         <ToggleGroup value={[range]} variant="outline" size="sm" onValueChange={(v) => v[0] && setRange(v[0] as RangeId)}>
           {RANGES.map((r) => <ToggleGroupItem key={r.id} value={r.id} aria-label={r.label}>
             <span className="md:hidden">{r.short}</span><span className="max-md:hidden">{r.label}</span>
@@ -84,9 +81,9 @@ export default function PricesView({ days, outlook }: { days: MarketDay[]; outlo
       <Panel tall title="Brent and WTI" note="Front-month futures, $ per barrel. Brent is the benchmark for crude shipped by sea; WTI for crude delivered inland in the United States.">
         <LineChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
           <CartesianGrid vertical={false} stroke={GRID} />
-          <XAxis dataKey="date" tickFormatter={month} minTickGap={40} tick={AXIS} axisLine={false} tickLine={false} />
+          <XAxis dataKey="date" tickFormatter={formatMonth} minTickGap={40} tick={AXIS} axisLine={false} tickLine={false} />
           <YAxis domain={["auto", "auto"]} tickFormatter={(v: number) => `$${v}`} tick={AXIS} axisLine={false} tickLine={false} width={44} />
-          <Tooltip active={tipOff ? false : undefined} position={pin} contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} labelFormatter={(l) => day(String(l))} formatter={(v) => usd(Number(v))} />
+          <Tooltip active={tipOff ? false : undefined} position={pin} contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} labelFormatter={(l) => formatDay(String(l))} formatter={(v) => usd(Number(v))} />
           <Legend wrapperStyle={{ fontSize: 12 }} />
           <Line dataKey="brent" name="Brent" stroke={BLUE} strokeWidth={2} dot={false} activeDot={tipOff ? false : undefined} connectNulls animationDuration={ANIM} />
           <Line dataKey="wti" name="WTI" stroke={ORANGE} strokeWidth={2} dot={false} activeDot={tipOff ? false : undefined} connectNulls animationDuration={ANIM} />
@@ -102,10 +99,10 @@ export default function PricesView({ days, outlook }: { days: MarketDay[]; outlo
       <Panel title="Brent minus WTI" note="How much more a barrel of Brent costs than one of WTI, $ per barrel. It widens when crude shipped by sea gets scarce, or when US crude cannot get out.">
         <LineChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
           <CartesianGrid vertical={false} stroke={GRID} />
-          <XAxis dataKey="date" tickFormatter={month} minTickGap={40} tick={AXIS} axisLine={false} tickLine={false} />
+          <XAxis dataKey="date" tickFormatter={formatMonth} minTickGap={40} tick={AXIS} axisLine={false} tickLine={false} />
           <YAxis domain={["auto", "auto"]} tickFormatter={(v: number) => `$${v}`} tick={AXIS} axisLine={false} tickLine={false} width={44} />
           <ReferenceLine y={0} stroke={GUIDE} />
-          <Tooltip active={tipOff ? false : undefined} position={pin} contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} labelFormatter={(l) => day(String(l))} formatter={(v) => usd(Number(v))} />
+          <Tooltip active={tipOff ? false : undefined} position={pin} contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} labelFormatter={(l) => formatDay(String(l))} formatter={(v) => usd(Number(v))} />
           <Line dataKey="spread" name="Brent minus WTI" stroke={BLUE} strokeWidth={2} dot={false} activeDot={tipOff ? false : undefined} connectNulls animationDuration={ANIM} />
         </LineChart>
       </Panel>
@@ -114,10 +111,10 @@ export default function PricesView({ days, outlook }: { days: MarketDay[]; outlo
              note="Share prices of three crude tanker owners, set to 100 on the first day of the range. Freight rates themselves are not freely published; these shares tend to move with them.">
         <LineChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
           <CartesianGrid vertical={false} stroke={GRID} />
-          <XAxis dataKey="date" tickFormatter={month} minTickGap={40} tick={AXIS} axisLine={false} tickLine={false} />
+          <XAxis dataKey="date" tickFormatter={formatMonth} minTickGap={40} tick={AXIS} axisLine={false} tickLine={false} />
           <YAxis domain={["auto", "auto"]} tick={AXIS} axisLine={false} tickLine={false} width={44} />
           <ReferenceLine y={100} stroke={GUIDE} />
-          <Tooltip active={tipOff ? false : undefined} position={pin} contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} labelFormatter={(l) => day(String(l))} formatter={(v) => Number(v).toFixed(0)} />
+          <Tooltip active={tipOff ? false : undefined} position={pin} contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} labelFormatter={(l) => formatDay(String(l))} formatter={(v) => Number(v).toFixed(0)} />
           <Legend wrapperStyle={{ fontSize: 12 }} />
           <Line dataKey="froI" name="Frontline (FRO)" stroke={BLUE} strokeWidth={2} dot={false} activeDot={tipOff ? false : undefined} connectNulls animationDuration={ANIM} />
           <Line dataKey="dhtI" name="DHT Holdings (DHT)" stroke={ORANGE} strokeWidth={2} dot={false} activeDot={tipOff ? false : undefined} connectNulls animationDuration={ANIM} />
@@ -144,7 +141,7 @@ function Stat({ label, short, unit, now, then, since }: {
       <div className="text-xs text-dim">{unit}</div>
       {change != null && (
         <div className="mt-2 text-[11px] text-zinc-400 md:text-xs">
-          {change >= 0 ? "+" : "−"}{usd(Math.abs(change))} <span className="max-md:block">since {day(since)}</span>
+          {change >= 0 ? "+" : "−"}{usd(Math.abs(change))} <span className="max-md:block">since {formatDay(since)}</span>
         </div>
       )}
     </div>
@@ -177,17 +174,16 @@ function Outlook({ months, tipOff, pin }: { months: OutlookMonth[]; tipOff: bool
   }));
   const end = shown.at(-1);
   if (!end) return null;
-  const mon = (ym: string) => month(`${ym}-01`);
-  const label = (ym: string) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
+  const firstForecast = shown.find((m) => m.forecast)?.month;
   return (
     <Panel title="EIA forecast"
-           note={`Monthly average spot prices, $ per barrel. Solid: past months; dashed: the forecast of the U.S. Energy Information Administration (Short-Term Energy Outlook, updated monthly). It expects Brent at $${end.brent} and WTI at $${end.wti} in ${label(end.month)}.`}>
+           note={`Monthly average spot prices, $ per barrel. Solid: past months${lastHist ? `, to ${formatMonth(lastHist)}` : ""}; dashed: the forecast${firstForecast ? ` from ${formatMonth(firstForecast)}` : ""} of the U.S. Energy Information Administration (Short-Term Energy Outlook, updated monthly). It expects Brent at $${end.brent} and WTI at $${end.wti} in ${formatMonth(end.month)}.`}>
       <LineChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
         <CartesianGrid vertical={false} stroke={GRID} />
-        <XAxis dataKey="month" tickFormatter={mon} minTickGap={30} tick={AXIS} axisLine={false} tickLine={false} />
+        <XAxis dataKey="month" tickFormatter={formatMonth} minTickGap={30} tick={AXIS} axisLine={false} tickLine={false} />
         <YAxis domain={["auto", "auto"]} tickFormatter={(v: number) => `$${v}`} tick={AXIS} axisLine={false} tickLine={false} width={44} />
         {lastHist && <ReferenceLine x={lastHist} stroke={GUIDE} strokeDasharray="2 2" />}
-        <Tooltip active={tipOff ? false : undefined} position={pin} contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} labelFormatter={(l) => label(String(l))}
+        <Tooltip active={tipOff ? false : undefined} position={pin} contentStyle={TIP} labelStyle={{ color: "#e4e4e7" }} labelFormatter={(l) => formatMonth(String(l))}
                  formatter={(v, n) => [usd(Number(v)), String(n)]} />
         <Legend wrapperStyle={{ fontSize: 12 }} />
         <Line dataKey="brentH" name="Brent" stroke={BLUE} strokeWidth={2} dot={false} activeDot={tipOff ? false : undefined} animationDuration={ANIM} />

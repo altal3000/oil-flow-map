@@ -152,7 +152,7 @@ export default function About() {
             <li>Ships that switch off their position signal are not counted; this was common around Hormuz in 2026.</li>
             <li>PortWatch data arrives about a week late.</li>
             <li>For the Danish Straits PortWatch covers only the Øresund, not the main tanker route. Their traffic is
-                estimated from cargo at all Baltic ports.</li>
+                estimated from cargo at all Baltic ports, and can run a week or two behind the other straits.</li>
             <li>Conflict news counts media coverage, not the events themselves.</li>
           </Limits>
         </Section>
@@ -173,7 +173,7 @@ export default function About() {
           <p>
             Crude oil pipelines with their routes and status from
             the <A href="https://globalenergymonitor.org/projects/global-oil-infrastructure-tracker/">Global Energy
-            Monitor</A> tracker (CC BY 4.0).
+            Monitor</A> tracker (CC BY 4.0), June 2026 release.
           </p>
           <Limits>
             <li>Dashed lines: only the two ends are known, so the line is straight, not the real route.</li>

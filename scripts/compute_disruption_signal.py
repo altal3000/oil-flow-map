@@ -10,9 +10,11 @@ median / MAD, so one extreme day does not distort the baseline):
     severity  7-day mean Goldstein score in the box (lower = more hostile).
               Only used with >= MIN_EVENTS events in the window.
     traffic   latest PUBLISHED week of tanker transits vs the median of the
-              same weeks (±4) of the previous year (year-over-year; earlier years if last year was a crisis), using only normal weeks (PortWatch). Weeks already at or below
-              ELEVATED_DROP are left out of the baseline, so a long crisis does
-              not become the new normal. Uses only data that was public on that
+              same weeks (±4) of the previous year, using only normal weeks
+              (PortWatch). Weeks already at or below ELEVATED_DROP are left out
+              of the baseline, so a long crisis does not become the new normal;
+              if a year has too few normal weeks, the year before it is tried,
+              back to the start of the data, however long the crisis lasts. Uses only data that was public on that
               day (weekly Tuesday release, data through Sunday), so backtests
               do not peek into the future.
     market    global context, same for all chokepoints: 20-day change of a
@@ -57,8 +59,7 @@ EVENT_BASELINE   = 365    # days
 EVENT_GAP        = 30     # most recent days excluded from the baseline
 MIN_BASELINE     = 180    # days of baseline needed before a z-score is valid
 MIN_EVENTS       = 20     # events in window needed to use severity
-SEASON_YEARS     = 3      # traffic baseline: same weeks last year (falls back up to 3 years)
-SEASON_WEEKS     = 4      # ± weeks around the same calendar week
+SEASON_WEEKS     = 4      # traffic baseline: ± weeks around the same calendar week, last normal year
 MIN_SEASON_WEEKS = 6      # normal weeks (of 9) needed for a valid traffic baseline
 MARKET_WINDOW    = 20     # trading days
 ELEVATED_SCORE   = 2.0
@@ -147,14 +148,14 @@ def traffic_components(tw, days):
     tw = tw.sort_values("week_start").set_index("week_start")["n_tanker"]
 
     # Walk forward week by week; a week joins the baseline only if it was normal.
-    # Seasonal: compare with the same time of year (± SEASON_WEEKS) in the
-    # previous SEASON_YEARS years — tanker traffic has strong seasonality.
+    # Seasonal: compare with the same time of year (± SEASON_WEEKS) in the most
+    # recent year that was normal — tanker traffic has strong seasonality.
     normal = pd.Series(True, index=tw.index)
     ratio_w, z_w = pd.Series(np.nan, index=tw.index), pd.Series(np.nan, index=tw.index)
     for wk in tw.index:
         # Year-over-year: nearest previous year with enough normal weeks
         hist = pd.Series(dtype=float)
-        for y in range(1, SEASON_YEARS + 1):
+        for y in range(1, wk.year - tw.index[0].year + 1):
             centre = wk - pd.DateOffset(years=y)
             idx = tw.index[(tw.index >= centre - timedelta(weeks=SEASON_WEEKS)) &
                            (tw.index <= centre + timedelta(weeks=SEASON_WEEKS))]

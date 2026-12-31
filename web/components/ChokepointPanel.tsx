@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Area, AreaChart, CartesianGrid, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { Chokepoint, Dependent, Traffic } from "@/lib/data";
 import { EIA_CRUDE } from "@/lib/eia";
-import { formatVolume } from "@/lib/format";
+import { formatDay, formatVolume, formatWeekEnd } from "@/lib/format";
 import { useTouchRelease } from "@/lib/useTouchRelease";
 
 const STATUS_TEXT = { normal: "Normal", elevated: "Elevated", disrupted: "Disrupted" } as const;
@@ -59,7 +59,7 @@ export default function ChokepointPanel({ chokepoint: c, all, dependents, year, 
           {c.status && (
             <p className="text-xs text-zinc-400">
               <span className="mr-1 inline-block size-2 rounded-full" style={{ background: STATUS_HEX[c.status] }} />
-              {STATUS_TEXT[c.status]} today<AboutLink section="signals" />
+              {STATUS_TEXT[c.status]}{c.statusDate && ` on ${formatDay(c.statusDate)}`}<AboutLink section="signals" />
             </p>
           )}
         </div>
@@ -68,10 +68,10 @@ export default function ChokepointPanel({ chokepoint: c, all, dependents, year, 
 
       <Stats items={[
         { label: "Traffic", value: c.trafficRatio != null ? `${Math.round(c.trafficRatio * 100)}%` : null,
-          sub: "of usual, latest week", color: c.status ? STATUS_HEX[c.status] : undefined },
+          sub: c.trafficAsOf ? `of usual, week to ${formatDay(c.trafficAsOf)}` : "no recent data", color: c.status ? STATUS_HEX[c.status] : undefined },
         { label: "Vulnerability", value: c.vulnerability != null ? String(Math.round(c.vulnerability * 100)) : null,
           unit: "/100", sub: rank ? `${rank} of ${all.length}` : undefined },
-        ...(eia ? [{ label: "Crude", value: String(eia.h1_2025), unit: "mb/d", sub: "early 2025, EIA" }] : []),
+        ...(eia ? [{ label: "Crude", value: String(eia.h1_2025), unit: "mb/d", sub: "first half 2025, EIA" }] : []),
       ]} />
 
       <div>
@@ -94,7 +94,7 @@ export default function ChokepointPanel({ chokepoint: c, all, dependents, year, 
                   cursor={{ stroke: "#71717a" }}
                   contentStyle={{ background: "#18181b", border: "1px solid #3f3f46", fontSize: 12 }}
                      labelStyle={{ color: "#e4e4e7" }} itemStyle={{ color: "#e4e4e7" }}
-                  labelFormatter={(w) => `Week of ${w}`}
+                  labelFormatter={(w) => `Week to ${formatWeekEnd(String(w))}`}
                   formatter={(v) => [Math.round(Number(v)).toLocaleString(), t.estimated ? "kt cargo" : "tankers"]}
                 />
                 <Area type="monotone" dataKey="value" stroke="#e4e4e7" strokeWidth={1.5} fill="#e4e4e7" fillOpacity={0.08}

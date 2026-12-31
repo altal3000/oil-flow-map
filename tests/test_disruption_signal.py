@@ -17,11 +17,16 @@ ROOT = Path(__file__).resolve().parents[1]
 FIX = ROOT / "tests" / "fixtures"
 
 
-@pytest.fixture(scope="module")
-def signal():
+def load_module():
     spec = importlib.util.spec_from_file_location("signal", ROOT / "scripts" / "compute_disruption_signal.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.fixture(scope="module")
+def signal():
+    mod = load_module()
     events = pd.read_csv(FIX / "signal_events.csv.gz", parse_dates=["date"])
     traffic = pd.read_csv(FIX / "signal_traffic.csv.gz", parse_dates=["week_start"])
     market = pd.read_csv(FIX / "signal_market.csv.gz", parse_dates=["date"])
@@ -68,6 +73,16 @@ def test_hormuz_normal_just_before_the_strikes(signal):
 def test_red_sea_stays_flagged_while_the_crisis_continues(signal):
     s = signal[signal.chokepoint_id.isin(["chk_bab", "chk_suez"]) & signal.date.between(CALM_START, CALM_END)]
     assert (s.status != "normal").all()
+
+
+def test_long_crisis_never_loses_its_baseline():
+    # Traffic drops for good in December 2023: years later it must still be compared with
+    # the last normal years, not fall back to "no traffic data" (and so to normal)
+    weeks = pd.date_range("2019-01-07", "2029-12-31", freq="W-MON")
+    tw = pd.DataFrame({"week_start": weeks, "n_tanker": [180 + i % 5 if w < pd.Timestamp("2023-12-18") else 60
+                                                         for i, w in enumerate(weeks)]})
+    out = load_module().traffic_components(tw, pd.date_range("2024-02-01", "2029-12-31", freq="7D"))
+    assert (out.traffic_ratio <= 0.5).all()      # also fails on a missing ratio
 
 
 def test_uses_only_data_public_on_the_day(signal):

@@ -12,7 +12,7 @@ export type Chokepoint = {
   lon: number;
   vulnerability: number | null;   // static Strategic Vulnerability Index, 0–1
   coverage: string | null;        // 'full' | 'estimated'
-  status: Status | null;          // today's disruption signal
+  status: Status | null;          // latest disruption signal, of statusDate
   statusDate: string | null;
   trafficRatio: number | null;    // latest week's tanker traffic vs same season
   trafficAsOf: string | null;
@@ -243,6 +243,7 @@ export type Refinery = {
   capacityBpd: number | null;     // Climate TRACE estimate; every value is rated "very low" confidence
   owners: string[];
   ports: string[];                // SUPPLIED_VIA: crude arrives through these ports
+  dataYear?: number | null;       // year of the Climate TRACE data (missing in files exported before it was added)
 };
 
 export async function getRefineries(): Promise<Refinery[]> {
@@ -251,6 +252,7 @@ export async function getRefineries(): Promise<Refinery[]> {
     OPTIONAL MATCH (r)-[:SUPPLIED_VIA]->(p:Port)
     RETURN r.refinery_id AS id, r.name AS name, r.iso3 AS iso3, r.lon AS lon, r.lat AS lat,
            r.capacity_bpd AS capacityBpd, coalesce(r.owners, []) AS owners,
+           r.data_year AS dataYear,
            collect(DISTINCT p.name) AS ports
   `);
 }

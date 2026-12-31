@@ -1,6 +1,6 @@
 "use client";
 
-import { formatVolume } from "@/lib/format";
+import { formatDay, formatVolume } from "@/lib/format";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Map, { NavigationControl, useControl, type MapRef, type ViewState } from "react-map-gl/maplibre";
 import countryPoints from "@/lib/country-points.json";
@@ -49,6 +49,7 @@ type PipeProps = { id: string; name: string; capacity_bpd: number | null; countr
                    ports: string[]; accuracy: string | null; schematic: boolean; offshore: boolean };
 const DASHED = new PathStyleExtension({ dash: true });
 const PIPES_URL = "/geo/pipelines.geojson";
+const PIPES_RELEASE = "June 2026 release";   // change with a new GEM download (also on the About page)
 const WORLD = { longitude: 40, latitude: 22, zoom: 1.6 };   // the starting view
 const MOBILE = 768;
 // Touch screens have no hover: a tap would leave a highlight or tooltip on the last thing tapped
@@ -461,12 +462,12 @@ function ChokepointTip({ c }: { c: Chokepoint }) {
       <div className="text-zinc-400">
         Status: <span style={{ color: `rgb(${STATUS_COLOR[c.status ?? "unknown"].join(",")})` }}>
           {c.status ?? "no signal"}
-        </span>
+        </span>{c.status && c.statusDate && ` (${formatDay(c.statusDate)})`}
       </div>
       {c.trafficRatio != null && (
         <div className="text-zinc-400">
           Tanker traffic: {Math.round(c.trafficRatio * 100)}% of usual
-          {c.trafficAsOf && ` (week to ${c.trafficAsOf})`}
+          {c.trafficAsOf && ` (week to ${formatDay(c.trafficAsOf)})`}
         </div>
       )}
       {c.vulnerability != null && (
@@ -493,7 +494,7 @@ function PipeTip({ d, names }: { d: PipeProps; names: Record<string, string> }) 
       {d.schematic
         ? <div className="text-dim">Exact route unknown: dashed line joins its ends</div>
         : d.accuracy === "low" && <div className="text-dim">Route drawn approximately (source: low accuracy)</div>}
-      <div className="mt-1 text-dim">Global Energy Monitor</div>
+      <div className="mt-1 text-dim">Global Energy Monitor, {PIPES_RELEASE}</div>
     </>
   );
 }
@@ -510,7 +511,7 @@ function RefineryTip({ d, names }: { d: Refinery; names: Record<string, string> 
       </div>
       {d.owners.length > 0 && <div className="text-zinc-400">Owner: {d.owners.slice(0, 2).join(", ")}{d.owners.length > 2 && " and others"}</div>}
       {d.ports.length > 0 && <div className="text-zinc-400">Crude arrives through {d.ports.join(", ")}</div>}
-      <div className="mt-1 text-dim">Capacity is an estimate, rated low confidence (Climate TRACE)</div>
+      <div className="mt-1 text-dim">Capacity is an estimate, rated low confidence (Climate TRACE{d.dataYear ? `, ${d.dataYear} data` : ""})</div>
     </>
   );
 }
@@ -521,7 +522,7 @@ function PortTip({ d, year, names, cpName }: { d: Port; year: number; names: Rec
       <div className="font-medium">{d.name}</div>
       <div className="text-zinc-400">{names[d.iso3] ?? d.iso3}</div>
       <div className="text-zinc-300">
-        {year}: tankers loaded {formatVolume(d.exportMt)}, unloaded {formatVolume(d.importMt)}
+        Full year {year}: tankers loaded {formatVolume(d.exportMt)}, unloaded {formatVolume(d.importMt)}
       </div>
       <div className="text-dim">Crude and oil products together (IMF PortWatch, ship tracking)</div>
       {d.refineries > 0 && <div className="text-zinc-400">Supplies {d.refineries} {d.refineries === 1 ? "refinery" : "refineries"} nearby</div>}
